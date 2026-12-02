@@ -19,7 +19,7 @@ export default function ImportForm() {
       {res && "error" in res && <p className="text-sm text-rose-700">{res.error}</p>}
       {res && "added" in res && (
         <div className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">
-          ✓ Imported {res.added} entries{res.skipped ? `, skipped ${res.skipped} already here` : ""}. Names, categories and budgets were updated.
+          ✓ Imported {res.added} entries{res.skipped ? `, skipped ${res.skipped} already here` : ""}. People and budgets were updated.
           {res.problems.length > 0 && (
             <ul className="mt-2 list-disc pl-5 text-amber-800">
               {res.problems.slice(0, 10).map((p) => <li key={p}>{p}</li>)}

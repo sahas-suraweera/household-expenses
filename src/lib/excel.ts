@@ -22,8 +22,7 @@ function text(v: Cell) {
 
 export type ImportResult = {
   members: number;
-  categories: number;
-  paymentMethods: number;
+  budgets: number;
   added: number;
   skipped: number;
   problems: string[];
@@ -31,60 +30,49 @@ export type ImportResult = {
 
 /**
  * Reads the "Household Budget Tracker" workbook layout:
- *  Setup: currency B5, members A9:A38, income cats C9:C38, expense cats E9:E38 (+ budget F), payment methods H9:H38
- *  Transactions: from row 5 — Date, Type, Category, Description, Amount, Person, Payment method, Notes
- * Setup lists are merged in (existing rows kept, budgets updated). Transactions are appended; exact duplicates are skipped.
+ *  Setup: currency B5, members A9:A38, expense categories E9:E38 with monthly budget in F
+ *  Transactions: from row 5 — Date, Type, Category, Description, Amount, Person, Payment method / account, Notes
+ * Members are added if missing ("Family" maps to "Other"). Budgets are copied onto categories with the same name.
+ * Categories are matched by name (group or item); unknown ones go to "Other". Exact duplicates are skipped.
  */
 export async function importWorkbook(buffer: ArrayBuffer): Promise<ImportResult> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer);
-  const res: ImportResult = { members: 0, categories: 0, paymentMethods: 0, added: 0, skipped: 0, problems: [] };
+  const res: ImportResult = { members: 0, budgets: 0, added: 0, skipped: 0, problems: [] };
+  const norm = (s: string) => s.trim().toLowerCase();
+  const memberName = (s: string) => (norm(s) === "family" ? "Other" : s.trim());
 
   const setup = wb.getWorksheet("Setup");
   if (setup) {
     const currency = text(setup.getCell("B5").value);
     if (currency) await db.setting.upsert({ where: { key: "currency" }, create: { key: "currency", value: currency }, update: { value: currency } });
+    const cats = await db.category.findMany({ where: { kind: "EXPENSE" } });
     for (let r = 9; r <= 38; r++) {
-      const i = r - 9;
       const member = text(setup.getCell(`A${r}`).value);
       if (member) {
-        await db.member.upsert({ where: { name: member }, create: { name: member, sortOrder: i }, update: {} });
+        const name = memberName(member);
+        const m = await db.member.upsert({ where: { name }, create: { name, sortOrder: 50 }, update: {} });
+        if (!(await db.account.count({ where: { ownerId: m.id } })))
+          await db.account.create({ data: { name: "Cash", type: "CASH", ownerId: m.id } });
         res.members++;
       }
-      const inc = text(setup.getCell(`C${r}`).value);
-      if (inc) {
-        await db.category.upsert({
-          where: { name_kind: { name: inc, kind: "INCOME" } },
-          create: { name: inc, kind: "INCOME", sortOrder: i },
-          update: {},
-        });
-        res.categories++;
-      }
       const exp = text(setup.getCell(`E${r}`).value);
-      if (exp) {
-        const budget = Number(val(setup.getCell(`F${r}`).value)) || 0;
-        await db.category.upsert({
-          where: { name_kind: { name: exp, kind: "EXPENSE" } },
-          create: { name: exp, kind: "EXPENSE", budget, sortOrder: i },
-          update: { budget },
-        });
-        res.categories++;
-      }
-      const pay = text(setup.getCell(`H${r}`).value);
-      if (pay) {
-        await db.paymentMethod.upsert({ where: { name: pay }, create: { name: pay, sortOrder: i }, update: {} });
-        res.paymentMethods++;
+      const budget = Number(val(setup.getCell(`F${r}`).value)) || 0;
+      const cat = exp && cats.find((c) => norm(c.name) === norm(exp));
+      if (cat && budget > 0) {
+        await db.category.update({ where: { id: cat.id }, data: { budget } });
+        res.budgets++;
       }
     }
   }
 
   const ws = wb.getWorksheet("Transactions");
   if (ws) {
-    const [members, categories, pays] = await Promise.all([
-      db.member.findMany(),
-      db.category.findMany(),
-      db.paymentMethod.findMany(),
-    ]);
+    const [members, categories, accounts] = await Promise.all([db.member.findMany(), db.category.findMany(), db.account.findMany()]);
+    const findCat = (kind: string, name: string) =>
+      categories.find((c) => c.kind === kind && c.parentId && norm(c.name) === norm(name)) ??
+      categories.find((c) => c.kind === kind && norm(c.name) === norm(name)) ??
+      categories.find((c) => c.kind === kind && !c.parentId && norm(c.name) === (kind === "INCOME" ? "other income" : "other"));
     for (let r = 5; r <= ws.rowCount; r++) {
       const row = ws.getRow(r);
       const rawDate = val(row.getCell(1).value);
@@ -101,23 +89,24 @@ export async function importWorkbook(buffer: ArrayBuffer): Promise<ImportResult>
         res.problems.push(`Row ${r}: needs a date, a type (Income/Expense/Transfer) and an amount — skipped.`);
         continue;
       }
-      const person = text(row.getCell(6).value);
-      const member = members.find((m) => m.name.toLowerCase() === person.toLowerCase());
+      if (typeText === "TRANSFER") {
+        res.problems.push(`Row ${r}: transfers can't be imported (no “to” account) — add it in the app.`);
+        continue;
+      }
+      const person = memberName(text(row.getCell(6).value));
+      const member = members.find((m) => norm(m.name) === norm(person));
       if (!member) {
         res.problems.push(`Row ${r}: unknown person "${person}" — skipped.`);
         continue;
       }
-      const catName = text(row.getCell(3).value);
-      const category =
-        typeText === "TRANSFER"
-          ? null
-          : categories.find((c) => c.kind === typeText && c.name.toLowerCase() === catName.toLowerCase()) ?? null;
-      if (typeText !== "TRANSFER" && !category) {
-        res.problems.push(`Row ${r}: unknown ${TYPE_LABEL[typeText].toLowerCase()} category "${catName}" — skipped.`);
+      const accName = text(row.getCell(7).value);
+      const mine = accounts.filter((a) => a.ownerId === member.id && !a.archived);
+      const account = mine.find((a) => norm(a.name) === norm(accName)) ?? mine.find((a) => a.type === "CASH") ?? mine[0];
+      if (!account) {
+        res.problems.push(`Row ${r}: ${member.name} has no account — skipped.`);
         continue;
       }
-      const payName = text(row.getCell(7).value);
-      const pay = pays.find((p) => p.name.toLowerCase() === payName.toLowerCase());
+      const category = findCat(typeText, text(row.getCell(3).value));
       const data = {
         date,
         type: typeText,
@@ -126,10 +115,9 @@ export async function importWorkbook(buffer: ArrayBuffer): Promise<ImportResult>
         notes: text(row.getCell(8).value),
         categoryId: category?.id ?? null,
         memberId: member.id,
-        paymentMethodId: pay?.id ?? null,
+        accountId: account.id,
       };
-      const dup = await db.transaction.findFirst({ where: data });
-      if (dup) {
+      if (await db.transaction.findFirst({ where: data })) {
         res.skipped++;
         continue;
       }
@@ -140,11 +128,11 @@ export async function importWorkbook(buffer: ArrayBuffer): Promise<ImportResult>
   return res;
 }
 
-/** Workbook with every transaction of the year (same columns as the tracker) plus a month-by-month summary. */
+/** Workbook with every transaction of the year plus a month-by-month summary. */
 export async function exportWorkbook(year: number) {
   const txs = await db.transaction.findMany({
     where: { date: { gte: new Date(Date.UTC(year, 0, 1)), lt: new Date(Date.UTC(year + 1, 0, 1)) } },
-    include: { category: true, member: true, toMember: true, paymentMethod: true },
+    include: { category: { include: { parent: true } }, member: true, toMember: true, account: true, toAccount: true },
     orderBy: [{ date: "asc" }, { id: "asc" }],
   });
   const currency = (await db.setting.findUnique({ where: { key: "currency" } }))?.value ?? "LKR";
@@ -154,22 +142,27 @@ export async function exportWorkbook(year: number) {
   ws.columns = [
     { header: "Date", key: "date", width: 13, style: { numFmt: "dd-mmm-yyyy" } },
     { header: "Type", key: "type", width: 11 },
-    { header: "Category", key: "category", width: 22 },
-    { header: "Description", key: "description", width: 34 },
+    { header: "Category", key: "group", width: 22 },
+    { header: "Item", key: "item", width: 22 },
+    { header: "Description", key: "description", width: 30 },
     { header: `Amount (${currency})`, key: "amount", width: 16, style: { numFmt: "#,##0.00" } },
     { header: "Person", key: "person", width: 12 },
-    { header: "Payment method", key: "pay", width: 16 },
-    { header: "Notes", key: "notes", width: 34 },
+    { header: "Account", key: "account", width: 20 },
+    { header: "To account", key: "to", width: 20 },
+    { header: "Notes", key: "notes", width: 30 },
   ];
   for (const t of txs) {
+    const c = t.category;
     ws.addRow({
       date: t.date,
       type: TYPE_LABEL[t.type as TxType],
-      category: t.type === "TRANSFER" ? `Transfer to ${t.toMember?.name ?? "?"}` : t.category?.name ?? "",
+      group: t.type === "TRANSFER" ? "Transfer" : (c?.parent?.name ?? c?.name ?? ""),
+      item: c?.parent ? c.name : "",
       description: t.description,
       amount: t.amount,
       person: t.member.name,
-      pay: t.paymentMethod?.name ?? "",
+      account: t.account?.name ?? "",
+      to: t.toAccount ? `${t.toAccount.name} (${t.toMember?.name ?? ""})` : "",
       notes: t.notes,
     });
   }
@@ -187,7 +180,7 @@ export async function exportWorkbook(year: number) {
     const from = `DATE(${year},${m + 1},1)`;
     const to = `DATE(${year},${m + 2},1)`;
     const f = (type: string) =>
-      `SUMIFS(Transactions!$E:$E,Transactions!$B:$B,"${type}",Transactions!$A:$A,">="&${from},Transactions!$A:$A,"<"&${to})`;
+      `SUMIFS(Transactions!$F:$F,Transactions!$B:$B,"${type}",Transactions!$A:$A,">="&${from},Transactions!$A:$A,"<"&${to})`;
     sum.addRow({
       m: new Date(Date.UTC(year, m, 1)).toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" }),
       i: { formula: f("Income") },

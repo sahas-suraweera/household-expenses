@@ -6,7 +6,7 @@ export async function GET(req: Request) {
   return new Response(buf as ArrayBuffer, {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="Family Budget ${year}.xlsx"`,
+      "Content-Disposition": `attachment; filename="FamilyMan ${year}.xlsx"`,
     },
   });
 }

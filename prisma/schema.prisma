@@ -11,47 +11,64 @@ model Member {
   id        Int           @id @default(autoincrement())
   name      String        @unique
   sortOrder Int           @default(0)
+  accounts  Account[]
   paid      Transaction[] @relation("member")
   received  Transaction[] @relation("toMember")
 }
 
-/// kind is "INCOME" or "EXPENSE". budget is the monthly budget (expense categories only).
+/// type is "CASH", "BANK" or "CREDIT".
+/// opening: balance when the account was added. For a credit card, type what you already owe as a positive number;
+/// it is stored as a negative balance (money owed).
+model Account {
+  id          Int           @id @default(autoincrement())
+  name        String
+  type        String
+  ownerId     Int?
+  owner       Member?       @relation(fields: [ownerId], references: [id])
+  opening     Float         @default(0)
+  creditLimit Float         @default(0)
+  archived    Boolean       @default(false)
+  sortOrder   Int           @default(0)
+  out         Transaction[] @relation("account")
+  in          Transaction[] @relation("toAccount")
+}
+
+/// kind is "INCOME" or "EXPENSE". A category with a parent is an item (e.g. Utilities > Electricity).
+/// budget is the monthly budget; group budgets include their items' spending.
 model Category {
   id           Int           @id @default(autoincrement())
   name         String
   kind         String
+  icon         String        @default("")
   budget       Float         @default(0)
   sortOrder    Int           @default(0)
-  transactions Transaction[]
-
-  @@unique([name, kind])
-}
-
-model PaymentMethod {
-  id           Int           @id @default(autoincrement())
-  name         String        @unique
-  sortOrder    Int           @default(0)
+  parentId     Int?
+  parent       Category?     @relation("items", fields: [parentId], references: [id], onDelete: Cascade)
+  items        Category[]    @relation("items")
   transactions Transaction[]
 }
 
 /// type is "INCOME", "EXPENSE" or "TRANSFER".
-/// For a transfer, member gives the money and toMember receives it; it is not counted as income or expense.
+/// A transfer moves money from account to toAccount (e.g. bank -> credit card payment, or Sahas -> Susil);
+/// it is not counted as income or spending.
 model Transaction {
-  id              Int            @id @default(autoincrement())
-  date            DateTime
-  type            String
-  amount          Float
-  description     String         @default("")
-  notes           String         @default("")
-  categoryId      Int?
-  category        Category?      @relation(fields: [categoryId], references: [id])
-  memberId        Int
-  member          Member         @relation("member", fields: [memberId], references: [id])
-  toMemberId      Int?
-  toMember        Member?        @relation("toMember", fields: [toMemberId], references: [id])
-  paymentMethodId Int?
-  paymentMethod   PaymentMethod? @relation(fields: [paymentMethodId], references: [id])
-  createdAt       DateTime       @default(now())
+  id          Int       @id @default(autoincrement())
+  date        DateTime
+  type        String
+  amount      Float
+  description String    @default("")
+  notes       String    @default("")
+  categoryId  Int?
+  category    Category? @relation(fields: [categoryId], references: [id])
+  memberId    Int
+  member      Member    @relation("member", fields: [memberId], references: [id])
+  toMemberId  Int?
+  toMember    Member?   @relation("toMember", fields: [toMemberId], references: [id])
+  accountId   Int?
+  account     Account?  @relation("account", fields: [accountId], references: [id])
+  toAccountId Int?
+  toAccount   Account?  @relation("toAccount", fields: [toAccountId], references: [id])
+  createdAt   DateTime  @default(now())
 
   @@index([date])
 }

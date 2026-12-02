@@ -1,8 +1,9 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { Card, CardTitle } from "@/components/ui";
 import { yearOverview } from "@/lib/data";
 import { money } from "@/lib/format";
-import { catIcon } from "@/lib/icons";
+import type { Group } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -20,7 +21,7 @@ export default async function YearPage({ searchParams }: { searchParams: Promise
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">Year at a glance</h1>
+        <h1 className="text-2xl font-bold">Reports: year at a glance</h1>
         <div className="flex items-center gap-2">
           <Link className={btn} href={`/year?y=${year - 1}`}>‹</Link>
           <div className="w-16 text-center text-lg font-semibold">{year}</div>
@@ -71,7 +72,7 @@ export default async function YearPage({ searchParams }: { searchParams: Promise
             </thead>
             <tbody>
               {(["INCOME", "EXPENSE"] as const).map((kind) => (
-                <Section key={kind} kind={kind} rows={o.rows.filter((r) => r.category.kind === kind)} totals={kind === "INCOME" ? o.income : o.expense} />
+                <Section key={kind} kind={kind} rows={o.rows.filter((r) => r.group.kind === kind)} totals={kind === "INCOME" ? o.income : o.expense} />
               ))}
               <tr className="bg-sky-50 font-semibold">
                 <td className="sticky left-0 bg-sky-50 px-3 py-2">Saved</td>
@@ -92,23 +93,47 @@ function fmt(n: number) {
   return n === 0 ? "–" : n.toLocaleString("en-LK", { maximumFractionDigits: 0 });
 }
 
-function Section({ kind, rows, totals }: { kind: "INCOME" | "EXPENSE"; rows: { category: { id: number; name: string }; values: number[] }[]; totals: number[] }) {
+type Row = { group: Group; values: number[]; items: { item: { id: number; name: string }; values: number[] }[] };
+
+function Section({ kind, rows, totals }: { kind: "INCOME" | "EXPENSE"; rows: Row[]; totals: number[] }) {
   const color = kind === "INCOME" ? "text-emerald-700" : "text-rose-700";
   const bg = kind === "INCOME" ? "bg-emerald-50" : "bg-rose-50";
+  const total = (v: number[]) => v.reduce((a, b) => a + b, 0);
   return (
     <>
-      <tr><td colSpan={14} className={`px-3 pt-4 pb-1 text-xs font-bold uppercase tracking-wide ${color}`}>{kind === "INCOME" ? "Money in" : "Money out"}</td></tr>
+      <tr>
+        <td colSpan={14} className={`px-3 pt-4 pb-1 text-xs font-bold uppercase tracking-wide ${color}`}>
+          {kind === "INCOME" ? "Money in" : "Money out"}
+        </td>
+      </tr>
       {rows.map((r) => (
-        <tr key={r.category.id} className="border-b border-slate-100">
-          <td className="sticky left-0 bg-white px-3 py-1.5 whitespace-nowrap">{catIcon(r.category.name)} {r.category.name}</td>
-          {r.values.map((v, i) => <td key={i} className="px-2 py-1.5 text-right text-slate-700">{fmt(v)}</td>)}
-          <td className="px-3 py-1.5 text-right font-medium">{fmt(r.values.reduce((a, b) => a + b, 0))}</td>
-        </tr>
+        <Fragment key={r.group.id}>
+          <tr className="border-b border-slate-100">
+            <td className="sticky left-0 bg-white px-3 py-1.5 font-medium whitespace-nowrap">
+              {r.group.icon} {r.group.name}
+            </td>
+            {r.values.map((v, i) => (
+              <td key={i} className="px-2 py-1.5 text-right text-slate-800">{fmt(v)}</td>
+            ))}
+            <td className="px-3 py-1.5 text-right font-semibold">{fmt(total(r.values))}</td>
+          </tr>
+          {r.items.map((it) => (
+            <tr key={it.item.id} className="border-b border-slate-50 text-xs text-slate-500">
+              <td className="sticky left-0 bg-white py-1 pr-3 pl-9 whitespace-nowrap">{it.item.name}</td>
+              {it.values.map((v, i) => (
+                <td key={i} className="px-2 py-1 text-right">{fmt(v)}</td>
+              ))}
+              <td className="px-3 py-1 text-right">{fmt(total(it.values))}</td>
+            </tr>
+          ))}
+        </Fragment>
       ))}
       <tr className={`${bg} font-semibold`}>
         <td className={`sticky left-0 ${bg} px-3 py-2`}>Total</td>
-        {totals.map((v, i) => <td key={i} className="px-2 py-2 text-right">{fmt(v)}</td>)}
-        <td className="px-3 py-2 text-right">{fmt(totals.reduce((a, b) => a + b, 0))}</td>
+        {totals.map((v, i) => (
+          <td key={i} className="px-2 py-2 text-right">{fmt(v)}</td>
+        ))}
+        <td className="px-3 py-2 text-right">{fmt(total(totals))}</td>
       </tr>
     </>
   );

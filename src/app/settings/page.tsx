@@ -1,13 +1,13 @@
+import Link from "next/link";
 import {
-  addCategory, addMember, addPaymentMethod, deleteCategory, deleteMember, deletePaymentMethod,
-  renameMember, saveCurrency, updateCategory,
+  addGroup, addItem, addMember, deleteCategory, deleteMember, renameMember, saveCurrency, updateCategory,
 } from "@/app/actions";
 import DeleteButton from "@/components/DeleteButton";
 import ImportForm from "@/components/ImportForm";
 import { Card, CardTitle } from "@/components/ui";
 import { db } from "@/lib/db";
-import { getSetup } from "@/lib/data";
-import { catIcon } from "@/lib/icons";
+import { getSetup, type Group } from "@/lib/data";
+import { ICON_CHOICES } from "@/lib/defaults";
 
 export const dynamic = "force-dynamic";
 
@@ -16,21 +16,30 @@ const saveBtn = "rounded-lg bg-slate-100 px-3 py-2 text-sm font-medium text-slat
 const addBtn = "rounded-lg bg-[#1f4e78] px-4 py-2 text-sm font-semibold text-white";
 
 export default async function SettingsPage() {
-  const { members, categories, paymentMethods, currency } = await getSetup();
-  const used = await db.transaction.groupBy({ by: ["categoryId"], _count: true });
-  const usedCat = new Set(used.map((u) => u.categoryId));
-  const usedMem = new Set(
-    (await db.transaction.findMany({ select: { memberId: true, toMemberId: true }, distinct: ["memberId", "toMemberId"] })).flatMap((t) => [t.memberId, t.toMemberId]),
-  );
+  const { members, groups, currency } = await getSetup();
+  const [usedCats, usedMembers] = await Promise.all([
+    db.transaction.groupBy({ by: ["categoryId"] }),
+    db.transaction.groupBy({ by: ["memberId"] }),
+  ]);
+  const usedCat = new Set(usedCats.map((u) => u.categoryId));
+  const usedMem = new Set(usedMembers.map((u) => u.memberId));
   const year = new Date().getFullYear();
 
   return (
     <div className="space-y-5">
       <h1 className="text-2xl font-bold">Settings</h1>
 
+      <nav className="flex flex-wrap gap-2 text-sm">
+        {[["#people", "👥 People"], ["#categories", "🗂️ Spending categories"], ["#income", "💰 Income sources"], ["#excel", "📄 Excel"]].map(([h, l]) => (
+          <a key={h} href={h} className="rounded-full border border-slate-200 bg-white px-3 py-1.5">{l}</a>
+        ))}
+        <Link href="/accounts" className="rounded-full border border-slate-200 bg-white px-3 py-1.5">👛 Accounts & cards</Link>
+      </nav>
+
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <CardTitle>Family members</CardTitle>
+          <div id="people" className="scroll-mt-24" />
+          <CardTitle>👥 People</CardTitle>
           <ul className="space-y-2">
             {members.map((m) => (
               <li key={m.id} className="flex items-center gap-2">
@@ -38,7 +47,9 @@ export default async function SettingsPage() {
                   <input name="name" defaultValue={m.name} className={input} />
                   <button className={saveBtn}>Save</button>
                 </form>
-                {!usedMem.has(m.id) && <DeleteButton onDelete={deleteMember.bind(null, m.id)} confirmText={`Remove ${m.name}?`} label="✕" />}
+                {!usedMem.has(m.id) && (
+                  <DeleteButton onDelete={deleteMember.bind(null, m.id)} confirmText={`Remove ${m.name} and their accounts?`} label="✕" />
+                )}
               </li>
             ))}
           </ul>
@@ -47,91 +58,48 @@ export default async function SettingsPage() {
             <button className={addBtn}>Add</button>
           </form>
         </Card>
-
-        <div className="space-y-5">
-          <Card>
-            <CardTitle>Currency</CardTitle>
-            <form action={saveCurrency} className="flex gap-2">
-              <input name="currency" defaultValue={currency} className={input} />
-              <button className={saveBtn}>Save</button>
-            </form>
-          </Card>
-          <Card>
-            <CardTitle>Payment methods</CardTitle>
-            <div className="flex flex-wrap gap-2">
-              {paymentMethods.map((p) => (
-                <span key={p.id} className="flex items-center rounded-full bg-slate-100 pl-3 text-sm">
-                  {p.name}
-                  <DeleteButton onDelete={deletePaymentMethod.bind(null, p.id)} confirmText={`Remove ${p.name}?`} label="✕" />
-                </span>
-              ))}
-            </div>
-            <form action={addPaymentMethod} className="mt-3 flex gap-2">
-              <input name="name" placeholder="e.g. Frimi, Genie" className={input} />
-              <button className={addBtn}>Add</button>
-            </form>
-          </Card>
-        </div>
+        <Card>
+          <CardTitle>Currency</CardTitle>
+          <form action={saveCurrency} className="flex gap-2">
+            <input name="currency" defaultValue={currency} className={input} />
+            <button className={saveBtn}>Save</button>
+          </form>
+          <p className="mt-3 text-sm text-slate-500">
+            Cash wallets, bank accounts and credit cards are on the <Link href="/accounts" className="underline">Accounts</Link> page.
+          </p>
+        </Card>
       </div>
 
       <Card>
         <div id="categories" className="scroll-mt-24" />
-        <CardTitle>Spending categories & monthly budgets</CardTitle>
-        <p className="mb-3 text-sm text-slate-500">Type how much you plan to spend each month. Leave 0 for no budget.</p>
-        <ul className="grid gap-2 md:grid-cols-2">
-          {categories.filter((c) => c.kind === "EXPENSE").map((c) => (
-            <li key={c.id} className="flex items-center gap-2">
-              <span className="w-6 text-center">{catIcon(c.name)}</span>
-              <form action={updateCategory.bind(null, c.id)} className="flex flex-1 gap-2">
-                <input name="name" defaultValue={c.name} className={input} />
-                <input name="budget" type="number" min="0" step="100" defaultValue={c.budget || ""} placeholder="0" className={`${input} w-32 text-right`} />
-                <button className={saveBtn}>Save</button>
-              </form>
-              {!usedCat.has(c.id) && <DeleteButton onDelete={deleteCategory.bind(null, c.id)} confirmText={`Remove ${c.name}?`} label="✕" />}
-            </li>
-          ))}
-        </ul>
-        <form action={addCategory} className="mt-4 flex flex-wrap gap-2">
-          <input type="hidden" name="kind" value="EXPENSE" />
-          <input name="name" placeholder="New spending category" className={`${input} flex-1`} />
-          <input name="budget" type="number" min="0" placeholder="Budget" className={`${input} w-32`} />
-          <button className={addBtn}>Add</button>
-        </form>
+        <CardTitle>🗂️ Spending categories, items & monthly budgets</CardTitle>
+        <p className="mb-3 text-sm text-slate-500">
+          Each category (like <b>Utilities</b>) has items (like <b>Electricity</b>, <b>Water</b>). Set a monthly budget per category; it covers all
+          its items. Tap a category to edit its items.
+        </p>
+        <GroupList groups={groups.filter((g) => g.kind === "EXPENSE")} usedCat={usedCat} withBudget />
+        <AddGroupForm kind="EXPENSE" />
       </Card>
 
       <Card>
-        <CardTitle>Income categories</CardTitle>
-        <ul className="grid gap-2 md:grid-cols-2">
-          {categories.filter((c) => c.kind === "INCOME").map((c) => (
-            <li key={c.id} className="flex items-center gap-2">
-              <span className="w-6 text-center">{catIcon(c.name)}</span>
-              <form action={updateCategory.bind(null, c.id)} className="flex flex-1 gap-2">
-                <input name="name" defaultValue={c.name} className={input} />
-                <button className={saveBtn}>Save</button>
-              </form>
-              {!usedCat.has(c.id) && <DeleteButton onDelete={deleteCategory.bind(null, c.id)} confirmText={`Remove ${c.name}?`} label="✕" />}
-            </li>
-          ))}
-        </ul>
-        <form action={addCategory} className="mt-4 flex gap-2">
-          <input type="hidden" name="kind" value="INCOME" />
-          <input name="name" placeholder="New income category" className={input} />
-          <button className={addBtn}>Add</button>
-        </form>
+        <div id="income" className="scroll-mt-24" />
+        <CardTitle>💰 Income sources</CardTitle>
+        <GroupList groups={groups.filter((g) => g.kind === "INCOME")} usedCat={usedCat} />
+        <AddGroupForm kind="INCOME" />
       </Card>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div id="excel" className="grid scroll-mt-24 gap-5 lg:grid-cols-2">
         <Card>
-          <CardTitle>Import from Excel</CardTitle>
+          <CardTitle>📥 Import from Excel</CardTitle>
           <p className="mb-3 text-sm text-slate-500">
-            Upload the <b>Household Budget Tracker.xlsx</b>. Names, categories and budgets from its Setup tab are updated, and rows on its
-            Transactions tab are added (rows already here are skipped).
+            Upload the <b>Household Budget Tracker.xlsx</b>. Budgets on its Setup tab are copied to matching categories, and rows on its Transactions
+            tab are added (rows already here are skipped).
           </p>
           <ImportForm />
         </Card>
         <Card>
-          <CardTitle>Download to Excel</CardTitle>
-          <p className="mb-3 text-sm text-slate-500">Every entry for the year plus monthly totals, ready to open in Excel or Google Sheets.</p>
+          <CardTitle>📤 Download to Excel</CardTitle>
+          <p className="mb-3 text-sm text-slate-500">Every entry for the year, with category, item and account, plus monthly totals.</p>
           <div className="flex flex-wrap gap-2">
             {[year - 1, year, year + 1].map((y) => (
               <a key={y} href={`/api/export?year=${y}`} className={y === year ? addBtn : saveBtn}>
@@ -142,5 +110,92 @@ export default async function SettingsPage() {
         </Card>
       </div>
     </div>
+  );
+}
+
+function GroupList({ groups, usedCat, withBudget }: { groups: Group[]; usedCat: Set<number | null>; withBudget?: boolean }) {
+  return (
+    <ul className="space-y-2">
+      {groups.map((g) => {
+        const used = usedCat.has(g.id) || g.items.some((i) => usedCat.has(i.id));
+        return (
+          <li key={g.id}>
+            <details className="group rounded-xl border border-slate-200 bg-white">
+              <summary className="flex cursor-pointer list-none items-center gap-3 px-3 py-3">
+                <span className="text-xl">{g.icon || "🏷️"}</span>
+                <span className="flex-1 font-medium">{g.name}</span>
+                {withBudget && g.budget > 0 && <span className="text-sm text-slate-500">{g.budget.toLocaleString("en-LK")}/month</span>}
+                <span className="text-xs text-slate-400">{g.items.length} items</span>
+                <span className="text-slate-400 transition group-open:rotate-90">›</span>
+              </summary>
+              <div className="space-y-3 border-t border-slate-100 p-3">
+                <form action={updateCategory.bind(null, g.id)} className="flex flex-wrap items-end gap-2">
+                  <label className="flex-1">
+                    <span className="text-xs text-slate-500">Name</span>
+                    <input name="name" defaultValue={g.name} className={input} />
+                  </label>
+                  <label>
+                    <span className="text-xs text-slate-500">Icon</span>
+                    <select name="icon" defaultValue={g.icon} className={`${input} w-20`}>
+                      {[...new Set([g.icon || "🏷️", ...ICON_CHOICES])].map((i) => (
+                        <option key={i}>{i}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {withBudget && (
+                    <label>
+                      <span className="text-xs text-slate-500">Monthly budget</span>
+                      <input name="budget" type="number" min="0" step="any" defaultValue={g.budget || ""} placeholder="0" className={`${input} w-32 text-right`} />
+                    </label>
+                  )}
+                  <button className={saveBtn}>Save</button>
+                </form>
+                <div>
+                  <div className="mb-1 text-xs font-semibold text-slate-500">Items</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {g.items.map((it) => (
+                      <span key={it.id} className="flex items-center rounded-full bg-slate-100 pl-3 text-sm">
+                        {it.name}
+                        {usedCat.has(it.id) ? (
+                          <span className="px-2" />
+                        ) : (
+                          <DeleteButton onDelete={deleteCategory.bind(null, it.id)} confirmText={`Remove ${it.name}?`} label="✕" />
+                        )}
+                      </span>
+                    ))}
+                    {g.items.length === 0 && <span className="text-sm text-slate-400">No items yet</span>}
+                  </div>
+                  <form action={addItem.bind(null, g.id)} className="mt-2 flex gap-2">
+                    <input name="name" placeholder={`New item in ${g.name}`} className={input} />
+                    <button className={addBtn}>Add</button>
+                  </form>
+                </div>
+                {!used && (
+                  <div className="text-right">
+                    <DeleteButton onDelete={deleteCategory.bind(null, g.id)} confirmText={`Remove ${g.name} and its items?`} label={`Remove ${g.name}`} />
+                  </div>
+                )}
+              </div>
+            </details>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function AddGroupForm({ kind }: { kind: "INCOME" | "EXPENSE" }) {
+  return (
+    <form action={addGroup} className="mt-4 flex flex-wrap gap-2 rounded-xl border-2 border-dashed border-slate-200 p-3">
+      <input type="hidden" name="kind" value={kind} />
+      <select name="icon" className={`${input} w-20`} defaultValue="🏷️">
+        {ICON_CHOICES.map((i) => (
+          <option key={i}>{i}</option>
+        ))}
+      </select>
+      <input name="name" placeholder={kind === "EXPENSE" ? "New category, e.g. Pets" : "New income source"} className={`${input} flex-1`} />
+      {kind === "EXPENSE" && <input name="budget" type="number" min="0" placeholder="Budget" className={`${input} w-28`} />}
+      <button className={addBtn}>Add category</button>
+    </form>
   );
 }

@@ -1,12 +1,17 @@
-# Family Budget
+# FamilyMan
 
-A simple, phone-friendly household budget app for Susil, Sahas and Manavi, built with Next.js and a SQLite database.
+FamilyMan is a simple, phone-friendly household money app for Sahas, Manavi and Susil, built with Next.js and a SQLite database.
 
-- **Home**: this month's money in, money out and savings, each person's totals, and spending against budget
-- **Add**: quick entry form for income, expenses, and transfers between family members
+- **Home**: this month's money in, money out and savings, cash & bank vs credit card loans, each person with their money sources (accounts) and income sources, and spending by category against budget
+- **Accounts**: cash wallets, bank accounts and credit cards for each person. Credit cards show their limit, available amount and what's owed (treated as a loan)
+- **Add**: step-by-step entry: money out, money in, or move money / pay a card; pick a category and item (e.g. Utilities › Electricity) and the account used
 - **History**: every entry by month, filterable by person and type, with edit and delete
-- **Year**: month-by-month chart and a category table for the whole year
-- **Settings**: people, categories, monthly budgets, payment methods, import from Excel, download to Excel
+- **Reports**: month-by-month chart and a category/item table for the whole year
+- **Settings**: people, categories with items and monthly budgets, income sources, import from Excel, download to Excel
+
+### How credit cards work
+Spending on a card is counted as an expense when it happens, and adds to what's owed on the card (the loan); the card's available limit goes down.
+Paying the card from a bank account is a **Move / pay card** entry. It lowers the loan and the bank balance, and isn't counted as spending a second time.
 
 ## Run it
 
@@ -14,7 +19,8 @@ A simple, phone-friendly household budget app for Susil, Sahas and Manavi, built
 npm install
 cp .env.example .env        # then edit EXCEL_PATH if your tracker is somewhere else
 npx prisma migrate deploy   # creates prisma/dev.db
-npm run db:import           # loads names, categories and budgets from the Excel tracker
+npm run db:setup            # people, a cash wallet each, and the default categories/items
+npm run db:import           # optional: budgets and rows from the Excel tracker
 npm run dev                 # open http://localhost:3000
 ```
 

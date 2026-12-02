@@ -9,7 +9,8 @@
     "lint": "eslint",
     "db:import": "tsx --env-file=.env scripts/import-excel.ts",
     "db:migrate": "prisma migrate deploy",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "db:setup": "tsx --env-file=.env scripts/setup.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

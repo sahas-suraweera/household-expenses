@@ -1,12 +1,21 @@
 import Link from "next/link";
 import { deleteTransaction } from "@/app/actions";
+import { ACCOUNT_TYPES, catIconOf, catLabel, type AccountType, type TxRow } from "@/lib/data";
 import { dayLabel, money, type TxType } from "@/lib/format";
-import type { TxRow } from "@/lib/data";
-import { catIcon } from "@/lib/icons";
 import DeleteButton from "./DeleteButton";
 import { Empty, TYPE_STYLE } from "./ui";
 
-export default function TxList({ txs, currency, editable = true }: { txs: TxRow[]; currency: string; editable?: boolean }) {
+export default function TxList({
+  txs,
+  currency,
+  editable = true,
+  highlightAccount,
+}: {
+  txs: TxRow[];
+  currency: string;
+  editable?: boolean;
+  highlightAccount?: number;
+}) {
   if (!txs.length) return <Empty>Nothing recorded yet. Tap “Add” to record income or an expense.</Empty>;
 
   const days = new Map<string, TxRow[]>();
@@ -14,6 +23,7 @@ export default function TxList({ txs, currency, editable = true }: { txs: TxRow[
     const k = t.date.toISOString().slice(0, 10);
     days.set(k, [...(days.get(k) ?? []), t]);
   }
+  const accIcon = (type?: string) => (type ? ACCOUNT_TYPES[type as AccountType]?.icon : "");
 
   return (
     <div className="space-y-4">
@@ -23,23 +33,32 @@ export default function TxList({ txs, currency, editable = true }: { txs: TxRow[
           <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-100">
             {list.map((t) => {
               const s = TYPE_STYLE[t.type as TxType];
-              const title = t.type === "TRANSFER" ? `${t.member.name} → ${t.toMember?.name ?? "?"}` : t.category?.name ?? "—";
+              const isTransfer = t.type === "TRANSFER";
+              // On an account page, a transfer into this account is shown as money in.
+              const sign = isTransfer && highlightAccount ? (t.toAccountId === highlightAccount ? "+" : "−") : s.sign;
+              const title = isTransfer
+                ? `${t.account?.name ?? "?"} → ${t.toAccount?.name ?? "?"}`
+                : catLabel(t) || "—";
               return (
                 <li key={t.id} className="flex items-center gap-3 bg-white px-3 py-3">
-                  <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg ${s.bg}`}>
-                    {catIcon(t.type === "TRANSFER" ? "transfer" : t.category?.name)}
-                  </span>
+                  <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg ${s.bg}`}>{isTransfer ? "⇄" : catIconOf(t)}</span>
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium">{title}</div>
                     <div className="truncate text-xs text-slate-500">
-                      {t.type !== "TRANSFER" && <span className="font-medium text-slate-600">{t.member.name}</span>}
+                      <span className="font-medium text-slate-600">
+                        {isTransfer ? `${t.member.name} → ${t.toMember?.name ?? "?"}` : t.member.name}
+                      </span>
+                      {!isTransfer && t.account && (
+                        <>
+                          {" "}· {accIcon(t.account.type)} {t.account.name}
+                        </>
+                      )}
                       {t.description && <> · {t.description}</>}
-                      {t.paymentMethod && <> · {t.paymentMethod.name}</>}
                     </div>
                   </div>
                   <div className="text-right">
                     <div className={`whitespace-nowrap font-semibold ${s.text}`}>
-                      {s.sign} {money(t.amount, currency)}
+                      {sign} {money(t.amount, currency)}
                     </div>
                     {editable && (
                       <div className="flex justify-end gap-1">
