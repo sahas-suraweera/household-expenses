@@ -4,13 +4,15 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack",
-    "build": "next build --turbopack",
+    "build": "prisma migrate deploy && next build",
     "start": "next start",
     "lint": "eslint",
     "db:import": "tsx --env-file=.env scripts/import-excel.ts",
     "db:migrate": "prisma migrate deploy",
     "postinstall": "prisma generate",
-    "db:setup": "tsx --env-file=.env scripts/setup.ts"
+    "db:setup": "tsx --env-file=.env scripts/setup.ts",
+    "user:password": "tsx --env-file=.env scripts/set-password.ts",
+    "db:copy-local": "tsx --env-file=.env scripts/copy-from-sqlite.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
@@ -22,7 +24,7 @@
   "devDependencies": {
     "@eslint/eslintrc": "^3",
     "@tailwindcss/postcss": "^4",
-    "@types/node": "^20",
+    "@types/node": "^22.20.7",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",

@@ -20,22 +20,29 @@ Only Sahas, Manavi and Susil hold accounts, cards and loans. "Other" can receive
 
 ## Run it
 
+FamilyMan uses a Postgres database (Neon) and a password login. Every page needs a signed-in user.
+
 ```bash
 npm install
-cp .env.example .env        # then edit EXCEL_PATH if your tracker is somewhere else
-npx prisma migrate deploy   # creates prisma/dev.db
-npm run db:setup            # people, a cash wallet each, and the default categories/items
-npm run db:import           # optional: budgets and rows from the Excel tracker
-npm run dev                 # open http://localhost:3000
+cp .env.example .env        # fill in DATABASE_URL, DATABASE_URL_UNPOOLED and AUTH_SECRET
+npx prisma migrate deploy   # creates the tables
+npm run db:setup            # people, a cash wallet each, default categories
+npm run user:password       # set a login for Sahas, Manavi or Susil (run once per person)
+npm run dev                 # http://localhost:3000
 ```
 
-To use it from phones on the same Wi-Fi, run `npm run build` then `npm start -- -H 0.0.0.0`, and open `http://<this-PC's-IP>:3000`.
+### Deploy on Vercel
+1. Vercel → project → **Storage** → create a **Neon** Postgres database and connect it to the project (this adds `DATABASE_URL` and `DATABASE_URL_UNPOOLED`).
+2. Vercel → project → **Settings → Environment Variables** → add `AUTH_SECRET` (32+ random characters).
+3. Push to `main`. The build runs `prisma migrate deploy` and then `next build`.
+
+### Moving from the old local SQLite file
+`npm run db:copy-local` copies everything from `prisma/dev.db` into the database in `DATABASE_URL` (only into an empty database).
 
 ## Data
 
-- The database file `prisma/dev.db` holds the family's records. It is git-ignored: back it up (for example, copy it to Google Drive).
+- The family's records live in the Neon Postgres database. The old `prisma/dev.db` SQLite file is kept locally as a backup (git-ignored).
 - `npm run db:import -- "path/to/Household Budget Tracker.xlsx"` imports that workbook's **Setup** tab (names, categories, budgets, currency) and its **Transactions** rows. Rows that are already in the database are skipped.
 - Settings → **Download to Excel** exports a year's entries plus monthly totals.
-- To move to an online database later (so everyone can use it from anywhere), change the Prisma `provider` to `postgresql` and point `DATABASE_URL` at Neon or Supabase.
 
-There is no login, so don't expose it to the internet as it is.
+Logins: only Sahas, Manavi and Susil. Passwords are stored as scrypt hashes; sessions are signed cookies that last 30 days.

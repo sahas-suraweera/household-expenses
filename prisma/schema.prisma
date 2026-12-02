@@ -3,14 +3,16 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
 model Member {
   id        Int           @id @default(autoincrement())
   name      String        @unique
   sortOrder Int           @default(0)
+  user      User?
   accounts  Account[]
   paid      Transaction[] @relation("member")
   received  Transaction[] @relation("toMember")
@@ -89,4 +91,13 @@ model Transaction {
 model Setting {
   key   String @id
   value String
+}
+
+/// A login. Only Sahas, Manavi and Susil get one; passwords are set with `npm run user:password`.
+model User {
+  id           Int      @id @default(autoincrement())
+  memberId     Int      @unique
+  member       Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  passwordHash String
+  createdAt    DateTime @default(now())
 }

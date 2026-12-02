@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import Nav from "@/components/Nav";
+import { currentUser } from "@/lib/auth";
+import { logout } from "./login/actions";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -14,7 +16,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { themeColor: "#1f4e78" };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const user = await currentUser();
   return (
     <html lang="en">
       <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}>
@@ -26,11 +29,24 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
                 Family<span className="text-sky-600">Man</span>
               </span>
             </Link>
-            <Nav variant="top" />
+            {user && (
+              <div className="flex items-center gap-1">
+                <Nav variant="top" />
+                <form action={logout} className="ml-1">
+                  <button
+                    title={`Signed in as ${user.member.name}. Sign out`}
+                    className="flex items-center gap-1 rounded-full border border-slate-200 py-1 pr-3 pl-1 text-xs text-slate-600 hover:bg-slate-50"
+                  >
+                    <span className="grid h-7 w-7 place-items-center rounded-full bg-[#1f4e78] text-white">{user.member.name[0]}</span>
+                    Sign out
+                  </button>
+                </form>
+              </div>
+            )}
           </div>
         </header>
         <main className="mx-auto max-w-5xl px-4 pb-28 pt-5 md:pb-10">{children}</main>
-        <Nav variant="bottom" />
+        {user && <Nav variant="bottom" />}
       </body>
     </html>
   );

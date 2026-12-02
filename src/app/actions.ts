@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { importWorkbook, type ImportResult } from "@/lib/excel";
 import { TYPES, monthKey, parseDay, type TxType } from "@/lib/format";
 import { canHold } from "@/lib/defaults";
+import { requireUser } from "@/lib/auth";
 
 export type FormState = { error?: string; ok?: string } | undefined;
 
@@ -83,6 +84,7 @@ function readSplits(fd: FormData): Split[] {
 }
 
 export async function addTransaction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireUser();
   // A split bill: one payment spread across several items (e.g. a bulk grocery shop).
   const splits = fd.get("type") === "EXPENSE" ? readSplits(fd) : [];
   if (splits.length) {
@@ -153,6 +155,7 @@ export async function addTransaction(_: FormState, fd: FormData): Promise<FormSt
 }
 
 export async function updateTransaction(txId: number, _: FormState, fd: FormData): Promise<FormState> {
+  await requireUser();
   const r = await readTx(fd);
   if ("error" in r) return { error: r.error };
   await db.transaction.update({ where: { id: txId }, data: r.data });
@@ -161,6 +164,7 @@ export async function updateTransaction(txId: number, _: FormState, fd: FormData
 }
 
 export async function deleteTransaction(txId: number) {
+  await requireUser();
   await db.transaction.delete({ where: { id: txId } });
   refresh();
 }
@@ -169,6 +173,7 @@ export async function deleteTransaction(txId: number) {
 
 /** Quick-add an item under a group from the entry form. */
 export async function quickAddItem(parentId: number, name: string) {
+  await requireUser();
   const parent = await db.category.findUnique({ where: { id: parentId } });
   const clean = name.trim();
   if (!parent || !clean) return null;
@@ -179,6 +184,7 @@ export async function quickAddItem(parentId: number, name: string) {
 }
 
 export async function addGroup(fd: FormData) {
+  await requireUser();
   const name = str(fd.get("name"));
   const kind = fd.get("kind") === "INCOME" ? "INCOME" : "EXPENSE";
   if (name) await db.category.create({ data: { name, kind, icon: str(fd.get("icon")) || "🏷️", budget: num(fd.get("budget")), sortOrder: 99 } });
@@ -186,12 +192,14 @@ export async function addGroup(fd: FormData) {
 }
 
 export async function addItem(parentId: number, fd: FormData) {
+  await requireUser();
   const name = str(fd.get("name"));
   if (name) await quickAddItem(parentId, name);
   refresh();
 }
 
 export async function updateCategory(catId: number, fd: FormData) {
+  await requireUser();
   const name = str(fd.get("name"));
   const data: { name?: string; budget?: number; icon?: string } = {};
   if (name) data.name = name;
@@ -202,6 +210,7 @@ export async function updateCategory(catId: number, fd: FormData) {
 }
 
 export async function deleteCategory(catId: number) {
+  await requireUser();
   const ids = [catId, ...(await db.category.findMany({ where: { parentId: catId }, select: { id: true } })).map((c) => c.id)];
   const used = await db.transaction.count({ where: { categoryId: { in: ids } } });
   if (!used) await db.category.delete({ where: { id: catId } });
@@ -274,6 +283,7 @@ async function ownerCanHold(ownerId: number | null) {
 }
 
 export async function addAccount(_: FormState, fd: FormData): Promise<FormState> {
+  await requireUser();
   const r = readAccount(fd);
   const err = checkAccount(r);
   if (err) return { error: err };
@@ -284,6 +294,7 @@ export async function addAccount(_: FormState, fd: FormData): Promise<FormState>
 }
 
 export async function updateAccount(accId: number, _: FormState, fd: FormData): Promise<FormState> {
+  await requireUser();
   const [sums, ins] = await Promise.all([
     db.transaction.groupBy({ by: ["type"], where: { accountId: accId }, _sum: { amount: true } }),
     db.transaction.aggregate({ where: { toAccountId: accId, type: "TRANSFER" }, _sum: { amount: true } }),
@@ -300,6 +311,7 @@ export async function updateAccount(accId: number, _: FormState, fd: FormData): 
 }
 
 export async function removeAccount(accId: number) {
+  await requireUser();
   const used = await db.transaction.count({ where: { OR: [{ accountId: accId }, { toAccountId: accId }] } });
   if (used) await db.account.update({ where: { id: accId }, data: { archived: true } });
   else await db.account.delete({ where: { id: accId } });
@@ -310,12 +322,14 @@ export async function removeAccount(accId: number) {
 // ---------- people & settings
 
 export async function saveCurrency(fd: FormData) {
+  await requireUser();
   const value = str(fd.get("currency")) || "LKR";
   await db.setting.upsert({ where: { key: "currency" }, create: { key: "currency", value }, update: { value } });
   refresh();
 }
 
 export async function addMember(fd: FormData) {
+  await requireUser();
   const name = str(fd.get("name"));
   if (name) {
     const m = await db.member.upsert({ where: { name }, create: { name, sortOrder: 50 }, update: {} });
@@ -326,12 +340,14 @@ export async function addMember(fd: FormData) {
 }
 
 export async function renameMember(memberId: number, fd: FormData) {
+  await requireUser();
   const name = str(fd.get("name"));
   if (name) await db.member.update({ where: { id: memberId }, data: { name } });
   refresh();
 }
 
 export async function deleteMember(memberId: number) {
+  await requireUser();
   const used = await db.transaction.count({ where: { OR: [{ memberId }, { toMemberId: memberId }] } });
   if (!used) {
     await db.account.deleteMany({ where: { ownerId: memberId } });
@@ -341,6 +357,7 @@ export async function deleteMember(memberId: number) {
 }
 
 export async function importExcel(_: ImportResult | { error: string } | undefined, fd: FormData) {
+  await requireUser();
   const file = fd.get("file");
   if (!(file instanceof File) || file.size === 0) return { error: "Choose an .xlsx file first." };
   try {
