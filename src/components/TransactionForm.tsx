@@ -48,6 +48,8 @@ const THEME: Record<TxType, { btn: string; ring: string; label: string; verb: st
   TRANSFER: { btn: "bg-sky-600", ring: "border-sky-500 bg-sky-50 text-sky-900", label: "Transfer & loans", verb: "Save" },
 };
 
+const HIDDEN_GROUPS = ["Loans & EMI"];
+
 const MODES: Record<TransferMode, { label: string; from: string[]; to: string[]; fromTitle: string; toTitle: string; verb: string; help: string }> = {
   MOVE: {
     label: "⇄ Move money",
@@ -212,7 +214,9 @@ export default function TransactionForm({
 
   const theme = THEME[type];
   const m = MODES[mode];
-  const myGroups = groups.filter((g) => g.kind === type);
+  // Loan and card payments go through "Transfer & loans", so their category isn't offered for spending
+  // (it still shows when editing an entry that already uses it).
+  const myGroups = groups.filter((g) => g.kind === type && (!HIDDEN_GROUPS.includes(g.name) || g.id === groupId));
   const group = myGroups.find((g) => g.id === groupId);
   const item = group?.items.find((i) => i.id === itemId);
   const account = accounts.find((a) => a.id === accountId);
@@ -292,8 +296,7 @@ export default function TransactionForm({
       </div>
       {isTransfer && mode === "PAY" && toAccount?.type === "CREDIT" && (
         <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          Enter the full amount you paid. Card interest and fees are already in what the card owes. To see them in your spending, add them
-          when they appear on the statement: Money out → Loans &amp; EMI › Credit card interest &amp; fees, paid with this card.
+          Enter the full amount you paid. Card interest and fees are already in what the card owes.
         </p>
       )}
       {isTransfer && ((mode === "PAY" && toAccount?.type === "LOAN") || mode === "RECEIVE") && (
@@ -432,6 +435,26 @@ export default function TransactionForm({
       {/* Category + item */}
       {!isTransfer && (
         <Step n={next()} title={type === "INCOME" ? "Where did it come from?" : "What was it for?"}>
+          {group ? (
+            // A category is chosen: show just that one, with a back button to choose again.
+            <div className="flex items-stretch gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setGroupId(null);
+                  setItemId(null);
+                }}
+                className="flex shrink-0 items-center gap-1 rounded-xl border-2 border-slate-200 bg-white px-3 text-sm font-semibold text-slate-600 hover:border-slate-300"
+              >
+                ‹ Back
+              </button>
+              <div className={`${chip(true)} flex flex-1 items-center gap-3 px-4 py-3`}>
+                <span className="text-2xl leading-none">{group.icon || "🏷️"}</span>
+                <span className="font-semibold">{group.name}</span>
+                <span className="ml-auto text-xs font-normal opacity-70">tap Back to change</span>
+              </div>
+            </div>
+          ) : (
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-5">
             {myGroups.map((g) => (
               <button
@@ -449,6 +472,7 @@ export default function TransactionForm({
               </button>
             ))}
           </div>
+          )}
           {myGroups.length === 0 && (
             <p className="text-sm text-slate-500">
               No categories yet. <Link className="underline" href="/settings#categories">Add some</Link>.
