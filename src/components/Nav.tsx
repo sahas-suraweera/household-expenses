@@ -1,0 +1,72 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+const LINKS = [
+  { href: "/", label: "Home", icon: "🏠" },
+  { href: "/transactions", label: "History", icon: "📋" },
+  { href: "/add", label: "Add", icon: "➕", primary: true },
+  { href: "/year", label: "Year", icon: "📊" },
+  { href: "/settings", label: "Settings", icon: "⚙️" },
+];
+
+export default function Nav({ variant }: { variant: "top" | "bottom" }) {
+  const path = usePathname();
+  const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
+
+  if (variant === "top")
+    return (
+      <nav className="hidden items-center gap-1 md:flex">
+        {LINKS.map((l) =>
+          l.primary ? (
+            <Link
+              key={l.href}
+              href={l.href}
+              className="ml-2 rounded-full bg-[#1f4e78] px-4 py-2 text-sm font-semibold text-white shadow hover:bg-[#173b5c]"
+            >
+              + Add entry
+            </Link>
+          ) : (
+            <Link
+              key={l.href}
+              href={l.href}
+              className={`rounded-full px-3 py-2 text-sm font-medium ${
+                active(l.href) ? "bg-slate-100 text-[#1f4e78]" : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              {l.label}
+            </Link>
+          ),
+        )}
+      </nav>
+    );
+
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+      <div className="mx-auto grid max-w-md grid-cols-5">
+        {LINKS.map((l) =>
+          l.primary ? (
+            <Link key={l.href} href={l.href} className="flex flex-col items-center py-1" aria-label="Add entry">
+              <span className="-mt-6 grid h-14 w-14 place-items-center rounded-full bg-[#1f4e78] text-2xl text-white shadow-lg">
+                +
+              </span>
+              <span className="text-[11px] font-semibold text-[#1f4e78]">Add</span>
+            </Link>
+          ) : (
+            <Link
+              key={l.href}
+              href={l.href}
+              className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${
+                active(l.href) ? "text-[#1f4e78]" : "text-slate-500"
+              }`}
+            >
+              <span className="text-lg leading-none">{l.icon}</span>
+              {l.label}
+            </Link>
+          ),
+        )}
+      </div>
+    </nav>
+  );
+}

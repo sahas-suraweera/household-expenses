@@ -1,0 +1,62 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Member {
+  id        Int           @id @default(autoincrement())
+  name      String        @unique
+  sortOrder Int           @default(0)
+  paid      Transaction[] @relation("member")
+  received  Transaction[] @relation("toMember")
+}
+
+/// kind is "INCOME" or "EXPENSE". budget is the monthly budget (expense categories only).
+model Category {
+  id           Int           @id @default(autoincrement())
+  name         String
+  kind         String
+  budget       Float         @default(0)
+  sortOrder    Int           @default(0)
+  transactions Transaction[]
+
+  @@unique([name, kind])
+}
+
+model PaymentMethod {
+  id           Int           @id @default(autoincrement())
+  name         String        @unique
+  sortOrder    Int           @default(0)
+  transactions Transaction[]
+}
+
+/// type is "INCOME", "EXPENSE" or "TRANSFER".
+/// For a transfer, member gives the money and toMember receives it; it is not counted as income or expense.
+model Transaction {
+  id              Int            @id @default(autoincrement())
+  date            DateTime
+  type            String
+  amount          Float
+  description     String         @default("")
+  notes           String         @default("")
+  categoryId      Int?
+  category        Category?      @relation(fields: [categoryId], references: [id])
+  memberId        Int
+  member          Member         @relation("member", fields: [memberId], references: [id])
+  toMemberId      Int?
+  toMember        Member?        @relation("toMember", fields: [toMemberId], references: [id])
+  paymentMethodId Int?
+  paymentMethod   PaymentMethod? @relation(fields: [paymentMethodId], references: [id])
+  createdAt       DateTime       @default(now())
+
+  @@index([date])
+}
+
+model Setting {
+  key   String @id
+  value String
+}
