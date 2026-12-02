@@ -23,7 +23,7 @@ export type TxInitial = {
   notes: string;
 };
 
-const ACC_ICON: Record<AccountType, string> = { CASH: "💵", BANK: "🏦", CREDIT: "💳" };
+const ACC_ICON: Record<AccountType, string> = { CASH: "💵", BANK: "🏦", CREDIT: "💳", FD: "🏛️" };
 
 const THEME: Record<TxType, { btn: string; ring: string; label: string; verb: string }> = {
   EXPENSE: { btn: "bg-rose-600", ring: "border-rose-500 bg-rose-50 text-rose-900", label: "Money out", verb: "Save expense" },

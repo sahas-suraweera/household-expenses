@@ -3,7 +3,7 @@
 FamilyMan is a simple, phone-friendly household money app for Sahas, Manavi and Susil, built with Next.js and a SQLite database.
 
 - **Home**: this month's money in, money out and savings, cash & bank vs credit card loans, each person with their money sources (accounts) and income sources, and spending by category against budget
-- **Accounts**: cash wallets, bank accounts and credit cards for each person. Credit cards show their limit, available amount and what's owed (treated as a loan)
+- **Accounts**: under each person, add cash wallets, bank accounts (bank name, nickname, account number shown as •••• 1234, balance), credit cards (limit + available amount; used amount is the loan) and fixed deposits (amount, rate, start and maturity dates, expected interest)
 - **Add**: step-by-step entry: money out, money in, or move money / pay a card; pick a category and item (e.g. Utilities › Electricity) and the account used
 - **History**: every entry by month, filterable by person and type, with edit and delete
 - **Reports**: month-by-month chart and a category/item table for the whole year

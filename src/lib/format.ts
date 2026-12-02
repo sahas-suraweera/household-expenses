@@ -55,3 +55,14 @@ export function todayInput() {
   const n = new Date();
   return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
 }
+
+/** "1234567890" -> "•••• 7890" (only the last 4 digits are ever shown). */
+export function maskNumber(n?: string | null) {
+  const clean = (n ?? "").replace(/\s|-/g, "");
+  if (!clean) return "";
+  return `•••• ${clean.slice(-4)}`;
+}
+
+export function longDate(d: Date) {
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}

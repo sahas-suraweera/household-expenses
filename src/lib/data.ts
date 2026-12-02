@@ -6,6 +6,7 @@ export const ACCOUNT_TYPES = {
   CASH: { label: "Cash", icon: "💵" },
   BANK: { label: "Bank account", icon: "🏦" },
   CREDIT: { label: "Credit card", icon: "💳" },
+  FD: { label: "Fixed deposit", icon: "🏛️" },
 } as const;
 export type AccountType = keyof typeof ACCOUNT_TYPES;
 
@@ -53,9 +54,20 @@ export async function accountBalances(includeArchived = false): Promise<AccountW
 }
 
 export function totals(accounts: AccountWithBalance[]) {
-  const have = round(accounts.filter((a) => a.type !== "CREDIT").reduce((x, a) => x + a.balance, 0));
+  const have = round(accounts.filter((a) => a.type === "CASH" || a.type === "BANK").reduce((x, a) => x + a.balance, 0));
+  const fd = round(accounts.filter((a) => a.type === "FD").reduce((x, a) => x + a.balance, 0));
   const owed = round(accounts.reduce((x, a) => x + a.owed, 0));
-  return { have, owed, net: round(have - owed) };
+  return { have, fd, owed, net: round(have + fd - owed) };
+}
+
+/** Fixed deposit figures: simple interest for the term, and days until maturity. */
+export function fdInfo(a: Pick<Account, "interestRate" | "startDate" | "maturityDate">, amount: number) {
+  const DAY = 86400000;
+  const termDays = a.startDate && a.maturityDate ? Math.max(0, Math.round((a.maturityDate.getTime() - a.startDate.getTime()) / DAY)) : 0;
+  const interest = round((amount * (a.interestRate / 100) * termDays) / 365);
+  const daysLeft = a.maturityDate ? Math.ceil((a.maturityDate.getTime() - Date.now()) / DAY) : null;
+  const progress = termDays && a.startDate ? Math.min(100, Math.max(0, Math.round(((Date.now() - a.startDate.getTime()) / DAY / termDays) * 100))) : 0;
+  return { termDays, interest, atMaturity: round(amount + interest), daysLeft, progress };
 }
 
 // ---------- transactions

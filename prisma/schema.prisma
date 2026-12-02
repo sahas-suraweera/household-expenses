@@ -16,17 +16,25 @@ model Member {
   received  Transaction[] @relation("toMember")
 }
 
-/// type is "CASH", "BANK" or "CREDIT".
+/// type is "CASH", "BANK", "CREDIT" or "FD" (fixed deposit).
 /// opening: balance when the account was added. For a credit card, type what you already owe as a positive number;
 /// it is stored as a negative balance (money owed).
 model Account {
   id          Int           @id @default(autoincrement())
   name        String
   type        String
+  /// bank or card issuer, e.g. "BOC", "Sampath Bank"
+  bankName    String        @default("")
+  /// full account / card number; the app only ever shows the last 4 digits
+  number      String        @default("")
   ownerId     Int?
   owner       Member?       @relation(fields: [ownerId], references: [id])
   opening     Float         @default(0)
   creditLimit Float         @default(0)
+  /// fixed deposits: annual interest rate (%), start and maturity dates
+  interestRate Float        @default(0)
+  startDate    DateTime?
+  maturityDate DateTime?
   archived    Boolean       @default(false)
   sortOrder   Int           @default(0)
   out         Transaction[] @relation("account")

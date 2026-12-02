@@ -125,33 +125,68 @@ export async function deleteCategory(catId: number) {
 
 // ---------- accounts
 
-function readAccount(fd: FormData) {
-  const type = ["CASH", "BANK", "CREDIT"].includes(str(fd.get("type"))) ? str(fd.get("type")) : "CASH";
-  const opening = num(fd.get("opening"));
+/**
+ * Reads the account form. The user types what they see today:
+ *  - cash / bank: the current balance
+ *  - credit card: the limit and the available amount (owed = limit - available, stored as a negative balance)
+ * `txEffect` is what existing entries already add to the balance, so the opening value is set to make today's
+ * balance match what was typed.
+ */
+function readAccount(fd: FormData, txEffect = 0) {
+  const type = ["CASH", "BANK", "CREDIT", "FD"].includes(str(fd.get("type"))) ? str(fd.get("type")) : "CASH";
+  const creditLimit = type === "CREDIT" ? num(fd.get("creditLimit")) : 0;
+  const available = fd.get("available") === "" || fd.get("available") === null ? creditLimit : num(fd.get("available"));
+  const today = type === "CREDIT" ? -(creditLimit - available) : num(fd.get("balance"));
+  const bankName = type === "CASH" ? "" : str(fd.get("bankName"));
+  const day = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(str(fd.get(k))) ? parseDay(str(fd.get(k))) : null);
   return {
-    name: str(fd.get("name")),
-    type,
-    ownerId: id(fd.get("ownerId")),
-    // credit cards: the amount already owed is typed as a positive number and stored as a negative balance
-    opening: type === "CREDIT" ? -Math.abs(opening) : opening,
-    creditLimit: type === "CREDIT" ? num(fd.get("creditLimit")) : 0,
+    data: {
+      name: str(fd.get("name")) || bankName,
+      type,
+      bankName,
+      number: type === "CASH" ? "" : str(fd.get("number")).replace(/\s+/g, ""),
+      ownerId: id(fd.get("ownerId")),
+      opening: Math.round((today - txEffect) * 100) / 100,
+      creditLimit,
+      interestRate: type === "FD" ? num(fd.get("interestRate")) : 0,
+      startDate: type === "FD" ? day("startDate") : null,
+      maturityDate: type === "FD" ? day("maturityDate") : null,
+    },
+    available,
   };
 }
 
+function checkAccount(r: ReturnType<typeof readAccount>): string | null {
+  const d = r.data;
+  if (!d.name) return "Give the account a name, e.g. “BOC Savings” or “Sampath Visa”.";
+  if (!d.ownerId) return "Choose whose account it is.";
+  if (d.type === "CREDIT" && !(d.creditLimit > 0)) return "Enter the card’s credit limit.";
+  if (d.type === "CREDIT" && (r.available < 0 || r.available > d.creditLimit)) return "Available amount must be between 0 and the limit.";
+  if (d.type !== "CASH" && !d.bankName) return "Enter the bank name.";
+  if (d.type === "FD" && d.startDate && d.maturityDate && d.maturityDate <= d.startDate) return "Maturity date must be after the start date.";
+  return null;
+}
+
 export async function addAccount(_: FormState, fd: FormData): Promise<FormState> {
-  const data = readAccount(fd);
-  if (!data.name) return { error: "Give the account a name, e.g. “BOC savings” or “Sampath Visa”." };
-  if (!data.ownerId) return { error: "Choose whose account it is." };
-  if (data.type === "CREDIT" && !(data.creditLimit > 0)) return { error: "Enter the credit card limit." };
-  await db.account.create({ data: { ...data, sortOrder: data.type === "CASH" ? 0 : data.type === "BANK" ? 1 : 2 } });
+  const r = readAccount(fd);
+  const err = checkAccount(r);
+  if (err) return { error: err };
+  await db.account.create({ data: { ...r.data, sortOrder: { CASH: 0, BANK: 1, CREDIT: 2, FD: 3 }[r.data.type] ?? 4 } });
   refresh();
-  return { ok: `Added ${data.name}` };
+  return { ok: `Added ${r.data.name}` };
 }
 
 export async function updateAccount(accId: number, _: FormState, fd: FormData): Promise<FormState> {
-  const data = readAccount(fd);
-  if (!data.name || !data.ownerId) return { error: "Name and owner are needed." };
-  await db.account.update({ where: { id: accId }, data });
+  const [sums, ins] = await Promise.all([
+    db.transaction.groupBy({ by: ["type"], where: { accountId: accId }, _sum: { amount: true } }),
+    db.transaction.aggregate({ where: { toAccountId: accId, type: "TRANSFER" }, _sum: { amount: true } }),
+  ]);
+  const s = (t: string) => sums.find((x) => x.type === t)?._sum.amount ?? 0;
+  const txEffect = s("INCOME") - s("EXPENSE") - s("TRANSFER") + (ins._sum.amount ?? 0);
+  const r = readAccount(fd, txEffect);
+  const err = checkAccount(r);
+  if (err) return { error: err };
+  await db.account.update({ where: { id: accId }, data: r.data });
   refresh();
   return { ok: "Saved" };
 }

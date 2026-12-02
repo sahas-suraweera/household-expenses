@@ -2,7 +2,7 @@ import Link from "next/link";
 import { addAccount } from "@/app/actions";
 import AccountCard from "@/components/AccountCard";
 import AccountForm from "@/components/AccountForm";
-import { Card, CardTitle } from "@/components/ui";
+import { Card } from "@/components/ui";
 import { accountBalances, getSetup, totals } from "@/lib/data";
 import { money } from "@/lib/format";
 
@@ -16,7 +16,7 @@ export default async function AccountsPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm text-slate-500">Cash, bank accounts and credit cards</p>
+          <p className="text-sm text-slate-500">Cash, bank accounts, credit cards and fixed deposits</p>
           <h1 className="text-2xl font-bold">Accounts</h1>
         </div>
         <Link href="/add?type=TRANSFER" className="rounded-full border border-sky-200 bg-sky-50 px-4 py-2 text-sm font-semibold text-sky-800">
@@ -24,19 +24,11 @@ export default async function AccountsPage() {
         </Link>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Card className="border-emerald-100 bg-gradient-to-br from-emerald-50 to-white">
-          <div className="text-sm font-medium text-emerald-700">Cash & bank</div>
-          <div className="mt-1 text-2xl font-bold">{money(t.have, currency)}</div>
-        </Card>
-        <Card className="border-rose-100 bg-gradient-to-br from-rose-50 to-white">
-          <div className="text-sm font-medium text-rose-700">Credit card loans</div>
-          <div className="mt-1 text-2xl font-bold text-rose-800">{money(t.owed, currency)}</div>
-        </Card>
-        <Card className="border-sky-100 bg-gradient-to-br from-sky-50 to-white">
-          <div className="text-sm font-medium text-sky-700">Net (have − owe)</div>
-          <div className={`mt-1 text-2xl font-bold ${t.net < 0 ? "text-rose-700" : ""}`}>{money(t.net, currency)}</div>
-        </Card>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Total label="Cash & bank" value={money(t.have, currency)} cls="border-emerald-100 from-emerald-50 text-emerald-700" />
+        <Total label="Fixed deposits" value={money(t.fd, currency)} cls="border-violet-100 from-violet-50 text-violet-700" />
+        <Total label="Credit card loans" value={money(t.owed, currency)} cls="border-rose-100 from-rose-50 text-rose-700" />
+        <Total label="Net worth" value={money(t.net, currency)} cls="border-sky-100 from-sky-50 text-sky-700" />
       </div>
 
       {members.map((m) => {
@@ -44,40 +36,56 @@ export default async function AccountsPage() {
         const mt = totals(mine);
         return (
           <Card key={m.id}>
-            <CardTitle
-              action={
-                <span className="text-right text-xs text-slate-500">
-                  Has <b className="text-slate-800">{money(mt.have, currency)}</b>
-                  {mt.owed > 0 && (
-                    <>
-                      {" "}· owes <b className="text-rose-700">{money(mt.owed, currency)}</b>
-                    </>
-                  )}
-                </span>
-              }
-            >
-              <span className="flex items-center gap-2">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-lg font-semibold">
                 <span className="grid h-9 w-9 place-items-center rounded-full bg-[#1f4e78] text-white">{m.name[0]}</span>
                 {m.name}
-              </span>
-            </CardTitle>
-            {mine.length ? (
+              </h2>
+              <div className="flex flex-wrap gap-x-3 text-xs text-slate-500">
+                <span>
+                  Cash & bank <b className="text-slate-800">{money(mt.have, currency)}</b>
+                </span>
+                {mt.fd > 0 && (
+                  <span>
+                    FDs <b className="text-violet-700">{money(mt.fd, currency)}</b>
+                  </span>
+                )}
+                {mt.owed > 0 && (
+                  <span>
+                    Owes <b className="text-rose-700">{money(mt.owed, currency)}</b>
+                  </span>
+                )}
+              </div>
+            </div>
+            {mine.length > 0 && (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {mine.map((a) => (
                   <AccountCard key={a.id} a={a} currency={currency} />
                 ))}
               </div>
-            ) : (
-              <p className="text-sm text-slate-500">No accounts yet.</p>
             )}
+            <details className="group mt-3 rounded-2xl border-2 border-dashed border-slate-200">
+              <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-[#1f4e78]">
+                <span className="group-open:hidden">＋ Add account, card or fixed deposit for {m.name}</span>
+                <span className="hidden group-open:inline">New account for {m.name}</span>
+              </summary>
+              <div className="border-t border-slate-100 p-4">
+                <AccountForm action={addAccount} members={members} owner={m} currency={currency} submitLabel={`Add to ${m.name}`} />
+              </div>
+            </details>
           </Card>
         );
       })}
-
-      <Card>
-        <CardTitle>➕ Add a bank account or credit card</CardTitle>
-        <AccountForm action={addAccount} members={members} currency={currency} />
-      </Card>
     </div>
+  );
+}
+
+function Total({ label, value, cls }: { label: string; value: string; cls: string }) {
+  const [border, from, text] = cls.split(" ");
+  return (
+    <Card className={`${border} bg-gradient-to-br ${from} to-white`}>
+      <div className={`text-sm font-medium ${text}`}>{label}</div>
+      <div className="mt-1 text-xl font-bold text-slate-900 sm:text-2xl">{value}</div>
+    </Card>
   );
 }

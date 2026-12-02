@@ -68,12 +68,18 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ m
             <div className="text-xs text-slate-500">Cash & bank right now</div>
             <div className="text-xl font-bold">{money(t.have, cur)}</div>
           </div>
+          {t.fd > 0 && (
+            <div>
+              <div className="text-xs text-slate-500">Fixed deposits</div>
+              <div className="text-xl font-bold text-violet-700">{money(t.fd, cur)}</div>
+            </div>
+          )}
           <div>
             <div className="text-xs text-slate-500">Credit card loans</div>
             <div className={`text-xl font-bold ${t.owed > 0 ? "text-rose-700" : ""}`}>{money(t.owed, cur)}</div>
           </div>
           <div>
-            <div className="text-xs text-slate-500">Net</div>
+            <div className="text-xs text-slate-500">Net worth</div>
             <div className={`text-xl font-bold ${t.net < 0 ? "text-rose-700" : "text-sky-800"}`}>{money(t.net, cur)}</div>
           </div>
           <span className="text-sm font-medium text-[#1f4e78]">Accounts ›</span>

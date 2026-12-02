@@ -7,6 +7,7 @@ import DeleteButton from "@/components/DeleteButton";
 import TxList from "@/components/TxList";
 import { Card, CardTitle } from "@/components/ui";
 import { accountBalances, getSetup, txWhere } from "@/lib/data";
+import { dayInput, maskNumber } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,12 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
     <div className="space-y-5">
       <Link href="/accounts" className="text-sm text-[#1f4e78]">‹ All accounts</Link>
       <h1 className="text-2xl font-bold">
-        {a.name} <span className="text-base font-normal text-slate-500">· {owner?.name}</span>
+        {a.name}{" "}
+        <span className="text-base font-normal text-slate-500">
+          · {owner?.name}
+          {a.bankName && ` · ${a.bankName}`}
+          {a.number && ` · ${maskNumber(a.number)}`}
+        </span>
       </h1>
       <div className="max-w-md">
         <AccountCard a={a} currency={currency} />
@@ -53,7 +59,19 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
           members={members}
           currency={currency}
           submitLabel="Save changes"
-          initial={{ name: a.name, type: a.type, ownerId: a.ownerId, opening: a.opening, creditLimit: a.creditLimit }}
+          initial={{
+            name: a.name,
+            type: a.type,
+            ownerId: a.ownerId,
+            bankName: a.bankName,
+            number: a.number,
+            balance: a.balance,
+            creditLimit: a.creditLimit,
+            available: a.available,
+            interestRate: a.interestRate,
+            startDate: a.startDate ? dayInput(a.startDate) : "",
+            maturityDate: a.maturityDate ? dayInput(a.maturityDate) : "",
+          }}
         />
       </Card>
     </div>
