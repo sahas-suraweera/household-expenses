@@ -14,7 +14,7 @@ export default async function EditPage({ params }: { params: Promise<{ id: strin
   if (!tx) notFound();
   const [{ members, groups, currency }, accounts] = await Promise.all([getSetup(), accountBalances(true)]);
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="mx-auto max-w-5xl">
       <h1 className="mb-4 text-2xl font-bold">Edit entry</h1>
       <Card>
         <TransactionForm
@@ -25,6 +25,8 @@ export default async function EditPage({ params }: { params: Promise<{ id: strin
           currency={currency}
           submitLabel="Save changes"
           cancelHref={`/transactions?m=${monthKey(tx.date)}`}
+          doneHref={`/transactions?m=${monthKey(tx.date)}`}
+          allowSplit={false}
           initial={{
             type: tx.type as TxType,
             date: dayInput(tx.date),
@@ -34,6 +36,7 @@ export default async function EditPage({ params }: { params: Promise<{ id: strin
             accountId: tx.accountId,
             toAccountId: tx.toAccountId,
             description: tx.description,
+            payee: tx.payee,
             notes: tx.notes,
           }}
         />

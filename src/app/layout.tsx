@@ -2,7 +2,9 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import Nav from "@/components/Nav";
+import { EntryProvider, type EntryData } from "@/components/EntryDialog";
 import { currentUser } from "@/lib/auth";
+import { accountBalances, getSetup, payeeList } from "@/lib/data";
 import { logout } from "./login/actions";
 import "./globals.css";
 
@@ -18,9 +20,9 @@ export const viewport: Viewport = { themeColor: "#1f4e78" };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const user = await currentUser();
-  return (
-    <html lang="en">
-      <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}>
+  const entryData = user ? await loadEntryData() : null;
+  const page = (
+    <>
         <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3">
             <Link href="/" className="flex items-center gap-2 text-lg font-bold text-[#1f4e78]">
@@ -47,7 +49,43 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         </header>
         <main className="mx-auto max-w-5xl px-4 pb-28 pt-5 md:pb-10">{children}</main>
         {user && <Nav variant="bottom" />}
+  </>
+  );
+  return (
+    <html lang="en">
+      <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}>
+        {entryData ? <EntryProvider data={entryData}>{page}</EntryProvider> : page}
       </body>
     </html>
   );
+}
+
+/** Everything the Add / Edit entry dialog needs (it's available on every page). */
+async function loadEntryData(): Promise<EntryData> {
+  const [{ members, groups, currency }, accounts, payees] = await Promise.all([getSetup(), accountBalances(true), payeeList()]);
+  return {
+    members: members.map((m) => ({ id: m.id, name: m.name })),
+    groups: groups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      kind: g.kind,
+      icon: g.icon,
+      items: g.items.map((i) => ({ id: i.id, name: i.name, parentId: i.parentId })),
+    })),
+    accounts: accounts.map((a) => ({
+      id: a.id,
+      name: a.name,
+      type: a.type,
+      bankName: a.bankName,
+      number: a.number,
+      counterparty: a.counterparty,
+      ownerId: a.ownerId,
+      balance: a.balance,
+      available: a.available,
+      owed: a.owed,
+      archived: a.archived,
+    })),
+    currency,
+    payees,
+  };
 }

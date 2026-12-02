@@ -6,6 +6,8 @@ import { Card } from "@/components/ui";
 import { MONEY_TYPES, accountBalances, getSetup, totals } from "@/lib/data";
 import { canHold } from "@/lib/defaults";
 import { money } from "@/lib/format";
+import { AddEntryButton } from "@/components/EntryDialog";
+import { DialogButton } from "@/components/Dialog";
 
 export const dynamic = "force-dynamic";
 
@@ -21,12 +23,13 @@ export default async function AccountsPage() {
           <p className="text-sm text-slate-500">Cash, bank accounts and fixed deposits</p>
           <h1 className="text-2xl font-bold">Accounts</h1>
         </div>
-        <Link href="/add?type=TRANSFER" className="rounded-full border border-sky-200 bg-sky-50 px-4 py-2 text-sm font-semibold text-sky-800">
+        <AddEntryButton preset={{ type: "TRANSFER" }} className="rounded-full border border-sky-200 bg-sky-50 px-4 py-2 text-sm font-semibold text-sky-800">
           ⇄ Move money / pay card
-        </Link>
+        </AddEntryButton>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <Total label="Usable amount" value={money(t.usable, currency)} cls="border-emerald-200 from-emerald-100 text-emerald-800" />
         <Total label="Cash & bank" value={money(t.have, currency)} cls="border-emerald-100 from-emerald-50 text-emerald-700" />
         <Total label="Fixed deposits" value={money(t.fd, currency)} cls="border-violet-100 from-violet-50 text-violet-700" />
         <Link href="/loans" className="contents"><Total label="Loans & cards owed ›" value={money(t.owed, currency)} cls="border-rose-100 from-rose-50 text-rose-700" /></Link>
@@ -53,6 +56,9 @@ export default async function AccountsPage() {
                 {m.name}
               </h2>
               <div className="flex flex-wrap gap-x-3 text-xs text-slate-500">
+                <span>
+                  Usable <b className="text-emerald-700">{money(mt.usable, currency)}</b>
+                </span>
                 <span>
                   Cash & bank <b className="text-slate-800">{money(mt.have, currency)}</b>
                 </span>
@@ -92,15 +98,14 @@ export default async function AccountsPage() {
                 <span className="ml-auto text-[#1f4e78]">Loans ›</span>
               </Link>
             )}
-            <details className="group mt-3 rounded-2xl border-2 border-dashed border-slate-200">
-              <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-[#1f4e78]">
-                <span className="group-open:hidden">＋ Add bank account, fixed deposit or cash for {m.name}</span>
-                <span className="hidden group-open:inline">New account for {m.name}</span>
-              </summary>
-              <div className="border-t border-slate-100 p-4">
-                <AccountForm action={addAccount} members={holders} owner={m} currency={currency} kinds={["BANK", "FD", "CASH"]} submitLabel={`Add to ${m.name}`} />
-              </div>
-            </details>
+            <DialogButton
+              label={<>＋ Add bank account, fixed deposit or cash for {m.name}</>}
+              className="mt-3 w-full rounded-2xl border-2 border-dashed border-slate-200 px-4 py-3 text-left text-sm font-semibold text-[#1f4e78] hover:bg-slate-50"
+              title={`New account for ${m.name}`}
+              subtitle="Bank account, fixed deposit or cash wallet"
+            >
+              <AccountForm action={addAccount} members={holders} owner={m} currency={currency} kinds={["BANK", "FD", "CASH"]} submitLabel={`Add to ${m.name}`} />
+            </DialogButton>
           </Card>
         );
       })}

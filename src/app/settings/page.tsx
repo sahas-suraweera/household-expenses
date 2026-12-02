@@ -3,6 +3,7 @@ import {
   addGroup, addItem, addMember, deleteCategory, deleteMember, renameMember, saveCurrency, updateCategory,
 } from "@/app/actions";
 import DeleteButton from "@/components/DeleteButton";
+import { DialogButton, DialogForm } from "@/components/Dialog";
 import ImportForm from "@/components/ImportForm";
 import { Card, CardTitle } from "@/components/ui";
 import { db } from "@/lib/db";
@@ -42,11 +43,18 @@ export default async function SettingsPage() {
           <CardTitle>👥 People</CardTitle>
           <ul className="space-y-2">
             {members.map((m) => (
-              <li key={m.id} className="flex items-center gap-2">
-                <form action={renameMember.bind(null, m.id)} className="flex flex-1 gap-2">
-                  <input name="name" defaultValue={m.name} className={input} />
-                  <button className={saveBtn}>Save</button>
-                </form>
+              <li key={m.id} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-[#1f4e78] text-sm text-white">{m.name[0]}</span>
+                <span className="flex-1 font-medium">{m.name}</span>
+                <DialogButton label="Edit" className={saveBtn} title={`Edit ${m.name}`} size="md">
+                  <DialogForm action={renameMember.bind(null, m.id)} className="space-y-4">
+                    <label className="block">
+                      <span className="mb-1 block text-sm font-medium text-slate-600">Name</span>
+                      <input name="name" defaultValue={m.name} className={input} autoFocus />
+                    </label>
+                    <button className={`${addBtn} w-full py-3`}>Save</button>
+                  </DialogForm>
+                </DialogButton>
                 {!usedMem.has(m.id) && (
                   <DeleteButton onDelete={deleteMember.bind(null, m.id)} confirmText={`Remove ${m.name} and their accounts?`} label="✕" />
                 )}
@@ -120,16 +128,14 @@ function GroupList({ groups, usedCat, withBudget }: { groups: Group[]; usedCat: 
         const used = usedCat.has(g.id) || g.items.some((i) => usedCat.has(i.id));
         return (
           <li key={g.id}>
-            <details className="group rounded-xl border border-slate-200 bg-white">
-              <summary className="flex cursor-pointer list-none items-center gap-3 px-3 py-3">
-                <span className="text-xl">{g.icon || "🏷️"}</span>
-                <span className="flex-1 font-medium">{g.name}</span>
-                {withBudget && g.budget > 0 && <span className="text-sm text-slate-500">{g.budget.toLocaleString("en-LK")}/month</span>}
-                <span className="text-xs text-slate-400">{g.items.length} items</span>
-                <span className="text-slate-400 transition group-open:rotate-90">›</span>
-              </summary>
-              <div className="space-y-3 border-t border-slate-100 p-3">
-                <form action={updateCategory.bind(null, g.id)} className="flex flex-wrap items-end gap-2">
+            <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+              <span className="text-xl">{g.icon || "🏷️"}</span>
+              <span className="flex-1 font-medium">{g.name}</span>
+              {withBudget && g.budget > 0 && <span className="text-sm text-slate-500">{g.budget.toLocaleString("en-LK")}/month</span>}
+              <span className="hidden text-xs text-slate-400 sm:inline">{g.items.length} items</span>
+              <DialogButton label="Edit" className={saveBtn} title={<>{g.icon} {g.name}</>} subtitle="Name, icon, budget and items" size="md">
+                <div className="space-y-5">
+                <DialogForm action={updateCategory.bind(null, g.id)} className="flex flex-wrap items-end gap-2">
                   <label className="flex-1">
                     <span className="text-xs text-slate-500">Name</span>
                     <input name="name" defaultValue={g.name} className={input} />
@@ -148,8 +154,8 @@ function GroupList({ groups, usedCat, withBudget }: { groups: Group[]; usedCat: 
                       <input name="budget" type="number" min="0" step="any" defaultValue={g.budget || ""} placeholder="0" className={`${input} w-32 text-right`} />
                     </label>
                   )}
-                  <button className={saveBtn}>Save</button>
-                </form>
+                  <button className={addBtn}>Save</button>
+                </DialogForm>
                 <div>
                   <div className="mb-1 text-xs font-semibold text-slate-500">Items</div>
                   <div className="flex flex-wrap gap-1.5">
@@ -165,10 +171,10 @@ function GroupList({ groups, usedCat, withBudget }: { groups: Group[]; usedCat: 
                     ))}
                     {g.items.length === 0 && <span className="text-sm text-slate-400">No items yet</span>}
                   </div>
-                  <form action={addItem.bind(null, g.id)} className="mt-2 flex gap-2">
+                  <DialogForm keepOpen action={addItem.bind(null, g.id)} className="mt-2 flex gap-2">
                     <input name="name" placeholder={`New item in ${g.name}`} className={input} />
                     <button className={addBtn}>Add</button>
-                  </form>
+                  </DialogForm>
                 </div>
                 {!used && (
                   <div className="text-right">
@@ -176,7 +182,8 @@ function GroupList({ groups, usedCat, withBudget }: { groups: Group[]; usedCat: 
                   </div>
                 )}
               </div>
-            </details>
+              </DialogButton>
+            </div>
           </li>
         );
       })}

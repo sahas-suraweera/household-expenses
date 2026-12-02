@@ -2,13 +2,15 @@
 
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useDialog } from "./Dialog";
 import { quickAddItem, type FormState } from "@/app/actions";
 import { money, type TxType } from "@/lib/format";
 
-type Member = { id: number; name: string };
-type Item = { id: number; name: string; parentId: number | null };
-type Group = { id: number; name: string; kind: string; icon: string; items: Item[] };
-type Acc = {
+export type Member = { id: number; name: string };
+export type Item = { id: number; name: string; parentId: number | null };
+export type Group = { id: number; name: string; kind: string; icon: string; items: Item[] };
+export type Acc = {
   id: number;
   name: string;
   type: string;
@@ -33,6 +35,7 @@ export type TxInitial = {
   accountId: number | null;
   toAccountId: number | null;
   description: string;
+  payee?: string;
   notes: string;
 };
 
@@ -120,6 +123,9 @@ export default function TransactionForm({
   initial,
   submitLabel,
   cancelHref,
+  doneHref,
+  onSaved,
+  payees = [],
   allowSplit = true,
 }: {
   action: (s: FormState, fd: FormData) => Promise<FormState>;
@@ -130,6 +136,12 @@ export default function TransactionForm({
   initial: TxInitial;
   submitLabel?: string;
   cancelHref?: string;
+  /** Where to go after saving (edit page). */
+  doneHref?: string;
+  /** Called after a successful save (dialogs close themselves). */
+  onSaved?: (message: string) => void;
+  /** Earlier "paid to" names, offered as suggestions. */
+  payees?: string[];
   allowSplit?: boolean;
 }) {
   const [groups, setGroups] = useState(initialGroups);
@@ -151,6 +163,9 @@ export default function TransactionForm({
     { key: 2, categoryId: null, amount: "" },
   ]);
   const amountRef = useRef<HTMLInputElement>(null);
+  const router = useRouter();
+  const dialog = useDialog();
+  const inDialog = !!dialog;
 
   // Pre-select the account used last time (new entries only).
   useEffect(() => {
@@ -168,6 +183,14 @@ export default function TransactionForm({
     const res = await action(prev, fd);
     if (res?.ok) {
       if (accountId && type !== "TRANSFER") writeLast(accountId);
+      if (onSaved) {
+        onSaved(res.ok);
+        return res;
+      }
+      if (doneHref) {
+        router.push(doneHref);
+        return res;
+      }
       setFormKey((k) => k + 1);
       setItemId(null);
       setGroupId(null);
@@ -233,7 +256,7 @@ export default function TransactionForm({
   const next = () => ++n;
 
   return (
-    <form action={formAction} className="space-y-7">
+    <form action={formAction} className="space-y-6">
       <input type="hidden" name="type" value={type} />
       <input type="hidden" name="categoryId" value={itemId ?? groupId ?? ""} />
       <input type="hidden" name="accountId" value={accountId ?? ""} />
@@ -281,6 +304,9 @@ export default function TransactionForm({
         </div>
       )}
 
+      <div className="grid gap-x-8 gap-y-7 md:grid-cols-2">
+      {/* Left column: how much, and what for */}
+      <div className="min-w-0 space-y-7">
       {/* Amount */}
       {!splitting && (
         <Step n={next()} title={mode === "PAY" && isTransfer ? "How much did you pay in total?" : "How much?"}>
@@ -447,6 +473,11 @@ export default function TransactionForm({
         </Step>
       )}
 
+      {isTransfer && <p className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-800">{m.help}</p>}
+      </div>
+
+      {/* Right column: which account, who, when */}
+      <div className="min-w-0 space-y-7">
       {/* Accounts */}
       <Step n={next()} title={isTransfer ? m.fromTitle : type === "INCOME" ? "Which account did it go into?" : "Paid from which account?"}>
         <AccountPicker members={members} accounts={fromAccounts} selected={accountId} onPick={(a) => { setAccountId(a.id); setMemberId(a.ownerId); }} chip={chip} currency={currency} />
@@ -460,7 +491,6 @@ export default function TransactionForm({
       {isTransfer && (
         <Step n={next()} title={m.toTitle}>
           <AccountPicker members={members} accounts={toAccounts} selected={toAccountId} onPick={(a) => setToAccountId(a.id)} chip={chip} currency={currency} />
-          <p className="mt-2 text-xs text-slate-500">{m.help}</p>
         </Step>
       )}
 
@@ -469,11 +499,13 @@ export default function TransactionForm({
           <div className="flex flex-wrap gap-2">
             {members.map((x) => (
               <button type="button" key={x.id} onClick={() => setMemberId(x.id)} className={chip(memberId === x.id)}>
-                {x.name === "Family" ? "👨‍👩‍👧 Family" : x.name}
+                {x.name === "Family" ? "👨‍👩‍👧 Family" : x.name === "Business" ? "🏢 Business" : x.name}
               </button>
             ))}
           </div>
-          {type === "EXPENSE" && <p className="mt-2 text-xs text-slate-500">Choose Family for shared things like groceries, bills and rent.</p>}
+          {type === "EXPENSE" && (
+            <p className="mt-2 text-xs text-slate-500">Family for shared things like groceries and bills; Business for company or business costs.</p>
+          )}
         </Step>
       )}
 
@@ -496,6 +528,25 @@ export default function TransactionForm({
       </Step>
 
       <div className="space-y-3">
+        {!isTransfer && (
+          <label className="block">
+            <span className="mb-1 block text-sm font-semibold text-slate-700">{type === "INCOME" ? "Received from" : "Paid to"}</span>
+            <input
+              key={`payee-${formKey}`}
+              name="payee"
+              list="familyman-payees"
+              defaultValue={initial.payee ?? ""}
+              autoComplete="off"
+              placeholder={type === "INCOME" ? "Employer, tenant, customer… (optional)" : "Shop, person or company, e.g. Keells, CEB (optional)"}
+              className="w-full rounded-xl border-2 border-slate-200 bg-white px-4 py-3 outline-none focus:border-slate-400"
+            />
+            <datalist id="familyman-payees">
+              {payees.map((p) => (
+                <option key={p} value={p} />
+              ))}
+            </datalist>
+          </label>
+        )}
         <input
           key={`desc-${formKey}`}
           name="description"
@@ -515,6 +566,8 @@ export default function TransactionForm({
           />
         </details>
       </div>
+      </div>
+      </div>
 
       {state?.error && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">⚠ {state.error}</p>}
       {state?.ok && (
@@ -523,8 +576,19 @@ export default function TransactionForm({
         </p>
       )}
 
-      <div className="sticky bottom-20 z-10 flex gap-3 md:bottom-4">
-        {cancelHref && (
+      <div
+        className={
+          inDialog
+            ? "sticky -bottom-5 z-10 -mx-5 -mb-5 flex gap-3 border-t border-slate-200 bg-white/95 px-5 py-3 backdrop-blur"
+            : "sticky bottom-20 z-10 flex gap-3 md:bottom-4"
+        }
+      >
+        {inDialog && (
+          <button type="button" onClick={() => dialog?.close()} className="flex-1 rounded-2xl border border-slate-200 bg-white py-3.5 font-semibold text-slate-700">
+            Cancel
+          </button>
+        )}
+        {cancelHref && !inDialog && (
           <Link href={cancelHref} className="flex-1 rounded-2xl border border-slate-200 bg-white py-4 text-center font-semibold text-slate-700 shadow">
             Cancel
           </Link>
@@ -608,7 +672,7 @@ function AccountPicker({
                 const sub = [a.type === "LENT" ? a.counterparty : a.bankName, l4 && `•••• ${l4}`].filter(Boolean).join(" · ");
                 const figure =
                   a.type === "CREDIT"
-                    ? { text: `${money(a.available, currency)} available · owes ${money(a.owed, currency)}`, cls: "text-amber-700" }
+                    ? { text: `${money(Math.max(0, a.available), currency)} usable · owes ${money(a.owed, currency)}`, cls: "text-amber-700" }
                     : a.type === "LOAN"
                       ? { text: `owes ${money(a.owed, currency)}`, cls: "text-rose-700" }
                       : a.type === "LENT"

@@ -4,6 +4,7 @@ import { Card, CardTitle, Empty, MonthSwitcher } from "@/components/ui";
 import { ACCOUNT_TYPES, monthlySummary, totals, type AccountType } from "@/lib/data";
 import { money } from "@/lib/format";
 import { canHold } from "@/lib/defaults";
+import { AddEntryButton, type EntryPreset } from "@/components/EntryDialog";
 
 export const dynamic = "force-dynamic";
 
@@ -30,9 +31,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ m
 
       {/* Quick actions */}
       <div className="grid grid-cols-3 gap-2">
-        <QuickAction href="/add" icon="🧾" label="Money out" cls="bg-rose-600" />
-        <QuickAction href="/add?type=INCOME" icon="💰" label="Money in" cls="bg-emerald-600" />
-        <QuickAction href="/add?type=TRANSFER" icon="⇄" label="Move / pay card" cls="bg-sky-600" />
+        <QuickAction preset={{ type: "EXPENSE" }} icon="🧾" label="Money out" cls="bg-rose-600" />
+        <QuickAction preset={{ type: "INCOME" }} icon="💰" label="Money in" cls="bg-emerald-600" />
+        <QuickAction preset={{ type: "TRANSFER" }} icon="⇄" label="Move / pay card" cls="bg-sky-600" />
       </div>
 
       {/* This month */}
@@ -65,6 +66,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ m
       {/* Money right now */}
       <Link href="/accounts" className="block">
         <Card className="flex flex-wrap items-center justify-between gap-3 transition hover:shadow-md">
+          <div className="rounded-xl bg-emerald-50 px-3 py-2">
+            <div className="text-xs font-medium text-emerald-700">Usable amount</div>
+            <div className="text-xl font-bold text-emerald-800">{money(t.usable, cur)}</div>
+            <div className="text-[11px] text-emerald-700">cash & bank + card limits left</div>
+          </div>
           <div>
             <div className="text-xs text-slate-500">Cash & bank right now</div>
             <div className="text-xl font-bold">{money(t.have, cur)}</div>
@@ -108,7 +114,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ m
                   Entries
                 </Link>
               </div>
-              <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+              <div className={`mt-3 grid gap-2 text-sm ${canHold(p.member) ? "grid-cols-3" : "grid-cols-2"}`}>
+                {canHold(p.member) && (
+                  <div className="rounded-xl bg-sky-50 px-3 py-2">
+                    <div className="text-xs text-sky-700">Usable now</div>
+                    <div className="font-semibold text-sky-900">{money(totals(p.accounts).usable, cur)}</div>
+                  </div>
+                )}
                 <div className="rounded-xl bg-emerald-50 px-3 py-2">
                   <div className="text-xs text-emerald-700">Earned this month</div>
                   <div className="font-semibold text-emerald-800">{money(p.income, cur)}</div>
@@ -136,7 +148,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ m
                 <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Money sources</div>
                 {!canHold(p.member) ? (
                   <p className="text-xs text-slate-400">
-                    {p.member.name === "Family" ? "Shared family spending, paid from Sahas’, Manavi’s or Susil’s accounts." : "Money for others; held in the family’s accounts."}
+                    {p.member.name === "Family"
+                      ? "Shared family spending, paid from Sahas’, Manavi’s or Susil’s accounts."
+                      : p.member.name === "Business"
+                        ? "Company or business spending, paid from Sahas’, Manavi’s or Susil’s accounts."
+                        : "Money for others; held in the family’s accounts."}
                   </p>
                 ) : p.accounts.length ? (
                   <ul className="divide-y divide-slate-100 rounded-xl border border-slate-100">
@@ -152,7 +168,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ m
                             <span className="text-xs text-teal-700">owed to us <b>{money(a.balance, cur)}</b></span>
                           ) : a.type === "CREDIT" ? (
                             <span className="text-right text-xs">
-                              <span className="text-slate-500">avail.</span> <b>{money(a.available, cur)}</b>
+                              <span className="text-slate-500">usable</span> <b>{money(Math.max(0, a.available), cur)}</b>
                               {a.owed > 0 && <span className="block text-rose-700">owes {money(a.owed, cur)}</span>}
                             </span>
                           ) : (
@@ -240,11 +256,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ m
   );
 }
 
-function QuickAction({ href, icon, label, cls }: { href: string; icon: string; label: string; cls: string }) {
+function QuickAction({ preset, icon, label, cls }: { preset: EntryPreset; icon: string; label: string; cls: string }) {
   return (
-    <Link href={href} className={`flex flex-col items-center gap-1 rounded-2xl py-3 text-white shadow transition active:scale-95 ${cls}`}>
+    <AddEntryButton preset={preset} className={`flex flex-col items-center gap-1 rounded-2xl py-3 text-white shadow transition active:scale-95 ${cls}`}>
       <span className="text-2xl leading-none">{icon}</span>
       <span className="text-xs font-semibold sm:text-sm">{label}</span>
-    </Link>
+    </AddEntryButton>
   );
 }

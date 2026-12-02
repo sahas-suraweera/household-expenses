@@ -4,11 +4,13 @@ import { removeAccount, updateAccount } from "@/app/actions";
 import AccountCard from "@/components/AccountCard";
 import AccountForm from "@/components/AccountForm";
 import DeleteButton from "@/components/DeleteButton";
+import { DialogButton } from "@/components/Dialog";
 import TxList from "@/components/TxList";
 import { Card, CardTitle } from "@/components/ui";
 import { accountBalances, getSetup, txWhere } from "@/lib/data";
 import { dayInput, maskNumber } from "@/lib/format";
 import { canHold } from "@/lib/defaults";
+import { AddEntryButton } from "@/components/EntryDialog";
 
 export const dynamic = "force-dynamic";
 
@@ -37,55 +39,56 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
       <div className="max-w-md">
         <AccountCard a={a} currency={currency} />
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <DialogButton
+          label="✏️ Edit account"
+          className="rounded-full border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+          title={`Edit ${a.name}`}
+          subtitle={owner?.name}
+        >
+          <AccountForm
+            action={updateAccount.bind(null, id)}
+            members={members.filter(canHold)}
+            currency={currency}
+            submitLabel="Save changes"
+            initial={{
+              name: a.name,
+              type: a.type,
+              ownerId: a.ownerId,
+              bankName: a.bankName,
+              number: a.number,
+              balance: a.balance,
+              creditLimit: a.creditLimit,
+              available: a.available,
+              interestRate: a.interestRate,
+              startDate: a.startDate ? dayInput(a.startDate) : "",
+              maturityDate: a.maturityDate ? dayInput(a.maturityDate) : "",
+              principal: a.principal,
+              outstanding: a.type === "LOAN" ? a.owed : Math.max(0, a.balance),
+              installment: a.installment,
+              counterparty: a.counterparty,
+            }}
+          />
+        </DialogButton>
+        <DeleteButton
+          onDelete={removeAccount.bind(null, id)}
+          label="Remove account"
+          confirmText={txs.length ? "This account has history, so it will be hidden (history is kept). Continue?" : "Delete this account?"}
+        />
       {(a.type === "CREDIT" || a.type === "LOAN") && a.owed > 0 && (
-        <Link href={`/add?type=TRANSFER&mode=PAY&to=${a.id}`} className="inline-block rounded-full bg-rose-600 px-5 py-2.5 text-sm font-semibold text-white shadow">
+        <AddEntryButton preset={{ type: "TRANSFER", mode: "PAY", to: a.id }} className="inline-block rounded-full bg-rose-600 px-5 py-2.5 text-sm font-semibold text-white shadow">
           Pay this {a.type === "CREDIT" ? "card" : "loan"}
-        </Link>
+        </AddEntryButton>
       )}
       {a.type === "LENT" && a.balance > 0 && (
-        <Link href={`/add?type=TRANSFER&mode=RECEIVE&from=${a.id}`} className="inline-block rounded-full bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white shadow">
+        <AddEntryButton preset={{ type: "TRANSFER", mode: "RECEIVE", from: a.id }} className="inline-block rounded-full bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white shadow">
           Record a repayment
-        </Link>
+        </AddEntryButton>
       )}
+      </div>
       <Card>
         <CardTitle>History</CardTitle>
         <TxList txs={txs} currency={currency} highlightAccount={id} />
-      </Card>
-      <Card>
-        <CardTitle
-          action={
-            <DeleteButton
-              onDelete={removeAccount.bind(null, id)}
-              label="Remove account"
-              confirmText={txs.length ? "This account has history, so it will be hidden (history is kept). Continue?" : "Delete this account?"}
-            />
-          }
-        >
-          Edit account
-        </CardTitle>
-        <AccountForm
-          action={updateAccount.bind(null, id)}
-          members={members.filter(canHold)}
-          currency={currency}
-          submitLabel="Save changes"
-          initial={{
-            name: a.name,
-            type: a.type,
-            ownerId: a.ownerId,
-            bankName: a.bankName,
-            number: a.number,
-            balance: a.balance,
-            creditLimit: a.creditLimit,
-            available: a.available,
-            interestRate: a.interestRate,
-            startDate: a.startDate ? dayInput(a.startDate) : "",
-            maturityDate: a.maturityDate ? dayInput(a.maturityDate) : "",
-            principal: a.principal,
-            outstanding: a.type === "LOAN" ? a.owed : Math.max(0, a.balance),
-            installment: a.installment,
-            counterparty: a.counterparty,
-          }}
-        />
       </Card>
     </div>
   );

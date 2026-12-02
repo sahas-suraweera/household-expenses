@@ -1,8 +1,8 @@
 import { db } from "./db";
 
-export const MEMBERS = ["Sahas", "Manavi", "Susil", "Family", "Other"];
-/** "Family" (shared spending) and "Other" can have income/spending but never hold accounts, cards or loans. */
-export const NO_ACCOUNTS = ["Family", "Other"];
+export const MEMBERS = ["Sahas", "Manavi", "Susil", "Family", "Business", "Other"];
+/** "Family" (shared spending), "Business" (company/business spending) and "Other" can have income/spending but never hold accounts, cards or loans. */
+export const NO_ACCOUNTS = ["Family", "Business", "Other"];
 export const canHold = (m: { name: string }) => !NO_ACCOUNTS.includes(m.name);
 
 type Tree = [name: string, icon: string, items: string[]][];

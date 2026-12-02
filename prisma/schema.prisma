@@ -72,6 +72,8 @@ model Transaction {
   type        String
   amount      Float
   description String    @default("")
+  /// Who was paid (expense) or who paid us (income): a shop, person or business.
+  payee       String    @default("")
   notes       String    @default("")
   categoryId  Int?
   category    Category? @relation(fields: [categoryId], references: [id])
@@ -86,6 +88,7 @@ model Transaction {
   createdAt   DateTime  @default(now())
 
   @@index([date])
+  @@index([payee])
 }
 
 model Setting {

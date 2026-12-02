@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AddEntryButton } from "./EntryDialog";
 
 const LINKS = [
   { href: "/", label: "Home", icon: "🏠" },
@@ -28,9 +29,9 @@ export default function Nav({ variant }: { variant: "top" | "bottom" }) {
               {l.label}
             </Link>
           ))}
-          <Link href="/add" className="ml-2 rounded-full bg-[#1f4e78] px-4 py-2 text-sm font-semibold text-white shadow hover:bg-[#173b5c]">
+          <AddEntryButton className="ml-2 rounded-full bg-[#1f4e78] px-4 py-2 text-sm font-semibold text-white shadow hover:bg-[#173b5c]">
             + Add entry
-          </Link>
+          </AddEntryButton>
         </div>
         <Link
           href="/year"
@@ -60,10 +61,10 @@ export default function Nav({ variant }: { variant: "top" | "bottom" }) {
       <div className="mx-auto grid max-w-md grid-cols-5">
         {LINKS.map((l) =>
           l.primary ? (
-            <Link key={l.href} href={l.href} className="flex flex-col items-center py-1" aria-label="Add entry">
+            <AddEntryButton key={l.href} className="flex flex-col items-center py-1" ariaLabel="Add entry">
               <span className="-mt-6 grid h-14 w-14 place-items-center rounded-full bg-[#1f4e78] text-3xl text-white shadow-lg ring-4 ring-white">+</span>
               <span className="text-[11px] font-semibold text-[#1f4e78]">Add</span>
-            </Link>
+            </AddEntryButton>
           ) : (
             <Link
               key={l.href}

@@ -71,8 +71,8 @@ export default function AccountCard({ a, currency, showOwner }: { a: AccountWith
         <Header a={a} badge="bg-amber-100 text-amber-800" />
         <div className="mt-3 grid grid-cols-2 gap-2">
           <div>
-            <div className="text-xs text-slate-500">Available</div>
-            <div className="text-lg font-bold text-slate-800">{money(a.available, currency)}</div>
+            <div className="text-xs text-slate-500">Usable amount</div>
+            <div className="text-lg font-bold text-emerald-700">{money(Math.max(0, a.available), currency)}</div>
           </div>
           <div>
             <div className="text-xs text-slate-500">Used (loan)</div>

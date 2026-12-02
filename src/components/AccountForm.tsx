@@ -3,6 +3,8 @@
 import { useActionState, useState } from "react";
 import type { FormState } from "@/app/actions";
 import { maskNumber, money } from "@/lib/format";
+import { useDialog } from "./Dialog";
+import { useEntry } from "./EntryDialog";
 
 type Member = { id: number; name: string };
 const TYPES = [
@@ -69,8 +71,15 @@ export default function AccountForm({
     end: initial?.maturityDate ?? "",
   });
   const [key, setKey] = useState(0);
+  const dialog = useDialog();
+  const entry = useEntry();
   const [state, formAction, pending] = useActionState(async (prev: FormState, data: FormData) => {
     const r = await action(prev, data);
+    if (r?.ok && dialog) {
+      dialog.close();
+      entry?.notify(r.ok);
+      return r;
+    }
     if (r?.ok && !initial) {
       setKey((k) => k + 1);
       setLimit("");
@@ -192,7 +201,7 @@ export default function AccountForm({
               <input name="creditLimit" type="number" min="0" step="any" value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="e.g. 100000" className={input} />
             </label>
             <label className="block">
-              <span className={label}>Available now ({currency})</span>
+              <span className={label}>Available (usable) now ({currency})</span>
               <input
                 name="available"
                 type="number"

@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { deleteTransaction } from "@/app/actions";
 import { ACCOUNT_TYPES, accountLabel, catIconOf, catLabel, type AccountType, type TxRow } from "@/lib/data";
-import { dayLabel, money, type TxType } from "@/lib/format";
+import { dayInput, dayLabel, money, type TxType } from "@/lib/format";
+import { EditEntryButton, type EditEntry } from "./EntryDialog";
 import DeleteButton from "./DeleteButton";
 import { Empty, TYPE_STYLE } from "./ui";
 
@@ -53,6 +53,7 @@ export default function TxList({
                           {" "}· {accIcon(t.account.type)} {accountLabel(t.account)}
                         </>
                       )}
+                      {t.payee && <> · {t.type === "INCOME" ? "from" : "to"} <b className="font-medium text-slate-600">{t.payee}</b></>}
                       {t.description && <> · {t.description}</>}
                     </div>
                   </div>
@@ -62,9 +63,9 @@ export default function TxList({
                     </div>
                     {editable && (
                       <div className="flex justify-end gap-1">
-                        <Link href={`/transactions/${t.id}`} className="rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-50">
+                        <EditEntryButton tx={toEditEntry(t)} className="rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-50">
                           Edit
-                        </Link>
+                        </EditEntryButton>
                         <DeleteButton onDelete={deleteTransaction.bind(null, t.id)} />
                       </div>
                     )}
@@ -77,4 +78,20 @@ export default function TxList({
       ))}
     </div>
   );
+}
+
+function toEditEntry(t: TxRow): EditEntry {
+  return {
+    id: t.id,
+    type: t.type as TxType,
+    date: dayInput(t.date),
+    amount: String(t.amount),
+    categoryId: t.categoryId,
+    memberId: t.memberId,
+    accountId: t.accountId,
+    toAccountId: t.toAccountId,
+    description: t.description,
+    payee: t.payee,
+    notes: t.notes,
+  };
 }

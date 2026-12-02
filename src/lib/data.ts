@@ -73,7 +73,20 @@ export function totals(accounts: AccountWithBalance[]) {
   const owed = round(accounts.reduce((x, a) => x + a.owed, 0));
   const cards = round(accounts.filter((a) => a.type === "CREDIT").reduce((x, a) => x + a.owed, 0));
   const lent = round(accounts.filter((a) => a.type === "LENT").reduce((x, a) => x + Math.max(0, a.balance), 0));
-  return { have, fd, owed, cards, loans: round(owed - cards), lent, net: round(have + fd + lent - owed) };
+  // Unused credit card limit: money that can still be spent on the cards.
+  const cardRoom = round(accounts.filter((a) => a.type === "CREDIT").reduce((x, a) => x + Math.max(0, a.available), 0));
+  return {
+    have,
+    fd,
+    owed,
+    cards,
+    loans: round(owed - cards),
+    lent,
+    net: round(have + fd + lent - owed),
+    cardRoom,
+    /** Usable amount: what can be spent right now = cash & bank + unused card limits (FDs are locked away). */
+    usable: round(have + cardRoom),
+  };
 }
 
 /** Fixed deposit figures: simple interest for the term, and days until maturity. */
@@ -105,6 +118,12 @@ export function txInRange(start: Date, end: Date) {
 }
 
 export type TxRow = Awaited<ReturnType<typeof txInRange>>[number];
+
+/** "Paid to" names used before, most used first (for suggestions). */
+export async function payeeList() {
+  const rows = await db.transaction.groupBy({ by: ["payee"], where: { payee: { not: "" } }, _count: { payee: true }, orderBy: { _count: { payee: "desc" } }, take: 200 });
+  return rows.map((r) => r.payee);
+}
 
 export function groupIdOf(c: { id: number; parentId: number | null } | null) {
   return c ? (c.parentId ?? c.id) : null;
@@ -188,4 +207,115 @@ function round(n: number) {
 }
 function sum(list: { amount: number }[]) {
   return round(list.reduce((a, t) => a + t.amount, 0));
+}
+
+// ---------- per-person report (Reports page)
+
+export type CatLine = { id: number; name: string; icon: string; total: number; count: number; items: { id: number; name: string; total: number; count: number }[] };
+export type PayeeLine = { name: string; total: number; count: number; cats: { name: string; icon: string; total: number }[] };
+export type PersonReport = {
+  id: number;
+  name: string;
+  holds: boolean;
+  usable: number | null;
+  have: number | null;
+  income: number;
+  spentFor: number;
+  paidFrom: number | null;
+  spentForCats: CatLine[];
+  paidFromCats: CatLine[];
+  incomeCats: CatLine[];
+  payees: PayeeLine[];
+};
+
+/** Totals per category, each with its items ("General" = recorded on the category itself). */
+function byCategory(txs: TxRow[], groups: Group[]): CatLine[] {
+  return groups
+    .map((g) => {
+      const inG = txs.filter((t) => groupIdOf(t.category) === g.id);
+      const items = [
+        ...g.items.map((it) => {
+          const l = inG.filter((t) => t.categoryId === it.id);
+          return { id: it.id, name: it.name, total: sum(l), count: l.length };
+        }),
+        (() => {
+          const l = inG.filter((t) => t.categoryId === g.id);
+          return { id: g.id, name: "General", total: sum(l), count: l.length };
+        })(),
+      ]
+        .filter((x) => x.count > 0)
+        .sort((a, b) => b.total - a.total);
+      return { id: g.id, name: g.name, icon: g.icon || "🏷️", total: sum(inG), count: inG.length, items };
+    })
+    .filter((c) => c.count > 0)
+    .sort((a, b) => b.total - a.total);
+}
+
+/** Totals per "paid to" name, with what it was spent on. */
+function byPayee(txs: TxRow[]): PayeeLine[] {
+  const map = new Map<string, TxRow[]>();
+  for (const t of txs) {
+    const k = t.payee.trim() || "Not recorded";
+    map.set(k, [...(map.get(k) ?? []), t]);
+  }
+  return [...map.entries()]
+    .map(([name, list]) => {
+      const cats = new Map<string, { name: string; icon: string; total: number }>();
+      for (const t of list) {
+        const label = catLabel(t) || "—";
+        const c = cats.get(label) ?? { name: label, icon: catIconOf(t), total: 0 };
+        c.total = round(c.total + t.amount);
+        cats.set(label, c);
+      }
+      return { name, total: sum(list), count: list.length, cats: [...cats.values()].sort((a, b) => b.total - a.total) };
+    })
+    .sort((a, b) => (a.name === "Not recorded" ? 1 : b.name === "Not recorded" ? -1 : b.total - a.total));
+}
+
+export async function peopleReport(start: Date, end: Date) {
+  const [txs, setup, accounts] = await Promise.all([txInRange(start, end), getSetup(), accountBalances()]);
+  const exp = txs.filter((t) => t.type === "EXPENSE");
+  const inc = txs.filter((t) => t.type === "INCOME");
+  const expGroups = setup.groups.filter((g) => g.kind === "EXPENSE");
+  const incGroups = setup.groups.filter((g) => g.kind === "INCOME");
+  const all = totals(accounts);
+
+  const everyone: PersonReport = {
+    id: 0,
+    name: "Whole family",
+    holds: true,
+    usable: all.usable,
+    have: all.have,
+    income: sum(inc),
+    spentFor: sum(exp),
+    paidFrom: sum(exp),
+    spentForCats: byCategory(exp, expGroups),
+    paidFromCats: byCategory(exp, expGroups),
+    incomeCats: byCategory(inc, incGroups),
+    payees: byPayee(exp),
+  };
+
+  const people: PersonReport[] = setup.members.map((m) => {
+    const holds = !["Family", "Business", "Other"].includes(m.name);
+    const mine = accounts.filter((a) => a.ownerId === m.id);
+    const mt = totals(mine);
+    const forM = exp.filter((t) => t.memberId === m.id);
+    const paid = exp.filter((t) => t.account?.ownerId === m.id);
+    const incM = inc.filter((t) => t.memberId === m.id);
+    return {
+      id: m.id,
+      name: m.name,
+      holds,
+      usable: holds ? mt.usable : null,
+      have: holds ? mt.have : null,
+      income: sum(incM),
+      spentFor: sum(forM),
+      paidFrom: holds ? sum(paid) : null,
+      spentForCats: byCategory(forM, expGroups),
+      paidFromCats: holds ? byCategory(paid, expGroups) : [],
+      incomeCats: byCategory(incM, incGroups),
+      payees: byPayee(forM),
+    };
+  });
+  return { everyone, people, currency: setup.currency };
 }

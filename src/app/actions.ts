@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { importWorkbook, type ImportResult } from "@/lib/excel";
-import { TYPES, monthKey, parseDay, type TxType } from "@/lib/format";
+import { TYPES, parseDay, type TxType } from "@/lib/format";
 import { canHold } from "@/lib/defaults";
 import { requireUser } from "@/lib/auth";
 
@@ -55,6 +55,7 @@ async function readTx(fd: FormData) {
       toAccountId: type === "TRANSFER" ? toAccountId : null,
       toMemberId: type === "TRANSFER" ? (toAccount?.ownerId ?? null) : null,
       description: str(fd.get("description")),
+      payee: type === "TRANSFER" ? "" : str(fd.get("payee")),
       notes: str(fd.get("notes")),
     },
   };
@@ -160,7 +161,7 @@ export async function updateTransaction(txId: number, _: FormState, fd: FormData
   if ("error" in r) return { error: r.error };
   await db.transaction.update({ where: { id: txId }, data: r.data });
   refresh();
-  redirect(`/transactions?m=${monthKey(r.data.date)}`);
+  return { ok: "Changes saved" };
 }
 
 export async function deleteTransaction(txId: number) {

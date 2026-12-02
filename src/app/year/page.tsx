@@ -1,17 +1,22 @@
 import { Fragment } from "react";
 import Link from "next/link";
 import { Card, CardTitle } from "@/components/ui";
-import { yearOverview } from "@/lib/data";
+import PeopleReport from "@/components/PeopleReport";
+import { peopleReport, yearOverview } from "@/lib/data";
 import { money } from "@/lib/format";
 import type { Group } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-export default async function YearPage({ searchParams }: { searchParams: Promise<{ y?: string }> }) {
-  const { y } = await searchParams;
+export default async function YearPage({ searchParams }: { searchParams: Promise<{ y?: string; m?: string }> }) {
+  const { y, m } = await searchParams;
   const year = Number(y) || new Date().getFullYear();
-  const o = await yearOverview(year);
+  const month = Number(m) >= 1 && Number(m) <= 12 ? Number(m) : null;
+  const start = new Date(Date.UTC(year, month ? month - 1 : 0, 1));
+  const end = month ? new Date(Date.UTC(year, month, 1)) : new Date(Date.UTC(year + 1, 0, 1));
+  const period = month ? `${MONTHS[month - 1]} ${year}` : `Whole of ${year}`;
+  const [o, people] = await Promise.all([yearOverview(year), peopleReport(start, end)]);
   const max = Math.max(1, ...o.income, ...o.expense);
   const tot = (a: number[]) => a.reduce((x, v) => x + v, 0);
   const tIn = tot(o.income);
@@ -21,14 +26,37 @@ export default async function YearPage({ searchParams }: { searchParams: Promise
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">Reports: year at a glance</h1>
+        <h1 className="text-2xl font-bold">Reports</h1>
         <div className="flex items-center gap-2">
-          <Link className={btn} href={`/year?y=${year - 1}`}>‹</Link>
+          <Link className={btn} href={`/year?y=${year - 1}${month ? `&m=${month}` : ""}`}>‹</Link>
           <div className="w-16 text-center text-lg font-semibold">{year}</div>
-          <Link className={btn} href={`/year?y=${year + 1}`}>›</Link>
+          <Link className={btn} href={`/year?y=${year + 1}${month ? `&m=${month}` : ""}`}>›</Link>
         </div>
       </div>
 
+      <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1">
+        {[null, ...MONTHS.map((_, i) => i + 1)].map((mm) => (
+          <Link
+            key={mm ?? 0}
+            href={`/year?y=${year}${mm ? `&m=${mm}` : ""}`}
+            className={`shrink-0 rounded-full border px-3 py-1.5 text-sm font-medium ${
+              mm === month ? "border-[#1f4e78] bg-[#1f4e78] text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            {mm ? MONTHS[mm - 1] : "Whole year"}
+          </Link>
+        ))}
+      </div>
+
+      <section>
+        <div className="mb-2 flex items-baseline justify-between gap-2">
+          <h2 className="text-base font-semibold text-slate-800">Each person · {period}</h2>
+          <span className="text-xs text-slate-500">Tap a card for categories → items, and who was paid</span>
+        </div>
+        <PeopleReport everyone={people.everyone} people={people.people} currency={people.currency} period={period} />
+      </section>
+
+      <h2 className="pt-2 text-base font-semibold text-slate-800">Year at a glance · {year}</h2>
       <div className="grid gap-3 sm:grid-cols-3">
         <Card><div className="text-sm text-emerald-700">Money in</div><div className="text-xl font-bold">{money(tIn, o.currency)}</div></Card>
         <Card><div className="text-sm text-rose-700">Money out</div><div className="text-xl font-bold">{money(tOut, o.currency)}</div></Card>
