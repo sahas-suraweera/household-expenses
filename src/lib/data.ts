@@ -7,8 +7,22 @@ export const ACCOUNT_TYPES = {
   BANK: { label: "Bank account", icon: "🏦" },
   CREDIT: { label: "Credit card", icon: "💳" },
   FD: { label: "Fixed deposit", icon: "🏛️" },
+  LOAN: { label: "Loan taken", icon: "🏦" },
+  LENT: { label: "Loan given", icon: "🤝" },
 } as const;
 export type AccountType = keyof typeof ACCOUNT_TYPES;
+
+/** Accounts that hold the family's own money (can pay for things / receive income). */
+export const MONEY_TYPES = ["CASH", "BANK"];
+/** Things we owe (credit cards and loans taken). */
+export const DEBT_TYPES = ["CREDIT", "LOAN"];
+
+/** "Sampath · Visa •••• 1234" — tells two similar accounts apart. */
+export function accountLabel(a: { name: string; bankName: string; number: string; counterparty?: string }) {
+  const last4 = a.number.replace(/\s|-/g, "").slice(-4);
+  const bank = a.bankName && !a.name.toLowerCase().includes(a.bankName.toLowerCase()) ? `${a.bankName} · ` : "";
+  return `${bank}${a.name}${last4 ? ` •••• ${last4}` : ""}`;
+}
 
 export type Group = Category & { items: Category[] };
 
@@ -48,7 +62,7 @@ export async function accountBalances(includeArchived = false): Promise<AccountW
     const s = (type: string) => sums.find((x) => x.accountId === a.id && x.type === type)?._sum.amount ?? 0;
     const transfersIn = inSums.find((x) => x.toAccountId === a.id)?._sum.amount ?? 0;
     const balance = round(a.opening + s("INCOME") - s("EXPENSE") - s("TRANSFER") + transfersIn);
-    const owed = a.type === "CREDIT" ? Math.max(0, -balance) : 0;
+    const owed = DEBT_TYPES.includes(a.type) ? Math.max(0, -balance) : 0;
     return { ...a, balance, owed, available: a.type === "CREDIT" ? round(a.creditLimit - owed) : balance };
   });
 }
@@ -57,7 +71,9 @@ export function totals(accounts: AccountWithBalance[]) {
   const have = round(accounts.filter((a) => a.type === "CASH" || a.type === "BANK").reduce((x, a) => x + a.balance, 0));
   const fd = round(accounts.filter((a) => a.type === "FD").reduce((x, a) => x + a.balance, 0));
   const owed = round(accounts.reduce((x, a) => x + a.owed, 0));
-  return { have, fd, owed, net: round(have + fd - owed) };
+  const cards = round(accounts.filter((a) => a.type === "CREDIT").reduce((x, a) => x + a.owed, 0));
+  const lent = round(accounts.filter((a) => a.type === "LENT").reduce((x, a) => x + Math.max(0, a.balance), 0));
+  return { have, fd, owed, cards, loans: round(owed - cards), lent, net: round(have + fd + lent - owed) };
 }
 
 /** Fixed deposit figures: simple interest for the term, and days until maturity. */

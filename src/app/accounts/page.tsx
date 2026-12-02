@@ -3,7 +3,8 @@ import { addAccount } from "@/app/actions";
 import AccountCard from "@/components/AccountCard";
 import AccountForm from "@/components/AccountForm";
 import { Card } from "@/components/ui";
-import { accountBalances, getSetup, totals } from "@/lib/data";
+import { MONEY_TYPES, accountBalances, getSetup, totals } from "@/lib/data";
+import { canHold } from "@/lib/defaults";
 import { money } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -11,12 +12,13 @@ export const dynamic = "force-dynamic";
 export default async function AccountsPage() {
   const [{ members, currency }, accounts] = await Promise.all([getSetup(), accountBalances()]);
   const t = totals(accounts);
+  const holders = members.filter(canHold);
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm text-slate-500">Cash, bank accounts, credit cards and fixed deposits</p>
+          <p className="text-sm text-slate-500">Cash, bank accounts and fixed deposits</p>
           <h1 className="text-2xl font-bold">Accounts</h1>
         </div>
         <Link href="/add?type=TRANSFER" className="rounded-full border border-sky-200 bg-sky-50 px-4 py-2 text-sm font-semibold text-sky-800">
@@ -27,13 +29,22 @@ export default async function AccountsPage() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Total label="Cash & bank" value={money(t.have, currency)} cls="border-emerald-100 from-emerald-50 text-emerald-700" />
         <Total label="Fixed deposits" value={money(t.fd, currency)} cls="border-violet-100 from-violet-50 text-violet-700" />
-        <Total label="Credit card loans" value={money(t.owed, currency)} cls="border-rose-100 from-rose-50 text-rose-700" />
+        <Link href="/loans" className="contents"><Total label="Loans & cards owed ›" value={money(t.owed, currency)} cls="border-rose-100 from-rose-50 text-rose-700" /></Link>
         <Total label="Net worth" value={money(t.net, currency)} cls="border-sky-100 from-sky-50 text-sky-700" />
       </div>
 
-      {members.map((m) => {
-        const mine = accounts.filter((a) => a.ownerId === m.id);
-        const mt = totals(mine);
+      <Link href="/loans" className="flex items-center justify-between rounded-2xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm">
+        <span>
+          💳 Credit cards, loans we took and loans we gave are on the <b>Loans</b> page
+        </span>
+        <span className="font-semibold text-rose-700">Open ›</span>
+      </Link>
+
+      {holders.map((m) => {
+        const all = accounts.filter((a) => a.ownerId === m.id);
+        const mine = all.filter((a) => MONEY_TYPES.includes(a.type) || a.type === "FD");
+        const debts = all.filter((a) => !mine.includes(a));
+        const mt = totals(all);
         return (
           <Card key={m.id}>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -55,6 +66,11 @@ export default async function AccountsPage() {
                     Owes <b className="text-rose-700">{money(mt.owed, currency)}</b>
                   </span>
                 )}
+                {mt.lent > 0 && (
+                  <span>
+                    Owed to {m.name} <b className="text-teal-700">{money(mt.lent, currency)}</b>
+                  </span>
+                )}
               </div>
             </div>
             {mine.length > 0 && (
@@ -64,13 +80,25 @@ export default async function AccountsPage() {
                 ))}
               </div>
             )}
+            {debts.length > 0 && (
+              <Link href="/loans" className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600 hover:bg-slate-100">
+                <span className="font-semibold">Cards & loans:</span>
+                {debts.map((d) => (
+                  <span key={d.id} className="rounded-full bg-white px-2 py-0.5">
+                    {d.type === "CREDIT" ? "💳" : d.type === "LOAN" ? "🏦" : "🤝"} {d.name}{" "}
+                    <b className={d.type === "LENT" ? "text-teal-700" : "text-rose-700"}>{money(d.type === "LENT" ? d.balance : d.owed, currency)}</b>
+                  </span>
+                ))}
+                <span className="ml-auto text-[#1f4e78]">Loans ›</span>
+              </Link>
+            )}
             <details className="group mt-3 rounded-2xl border-2 border-dashed border-slate-200">
               <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-[#1f4e78]">
-                <span className="group-open:hidden">＋ Add account, card or fixed deposit for {m.name}</span>
+                <span className="group-open:hidden">＋ Add bank account, fixed deposit or cash for {m.name}</span>
                 <span className="hidden group-open:inline">New account for {m.name}</span>
               </summary>
               <div className="border-t border-slate-100 p-4">
-                <AccountForm action={addAccount} members={members} owner={m} currency={currency} submitLabel={`Add to ${m.name}`} />
+                <AccountForm action={addAccount} members={holders} owner={m} currency={currency} kinds={["BANK", "FD", "CASH"]} submitLabel={`Add to ${m.name}`} />
               </div>
             </details>
           </Card>

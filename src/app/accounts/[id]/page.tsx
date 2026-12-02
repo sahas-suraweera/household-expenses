@@ -8,6 +8,7 @@ import TxList from "@/components/TxList";
 import { Card, CardTitle } from "@/components/ui";
 import { accountBalances, getSetup, txWhere } from "@/lib/data";
 import { dayInput, maskNumber } from "@/lib/format";
+import { canHold } from "@/lib/defaults";
 
 export const dynamic = "force-dynamic";
 
@@ -21,21 +22,29 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="space-y-5">
-      <Link href="/accounts" className="text-sm text-[#1f4e78]">‹ All accounts</Link>
+      <Link href={["CREDIT", "LOAN", "LENT"].includes(a.type) ? "/loans" : "/accounts"} className="text-sm text-[#1f4e78]">
+        ‹ {["CREDIT", "LOAN", "LENT"].includes(a.type) ? "All loans" : "All accounts"}
+      </Link>
       <h1 className="text-2xl font-bold">
         {a.name}{" "}
         <span className="text-base font-normal text-slate-500">
           · {owner?.name}
           {a.bankName && ` · ${a.bankName}`}
+          {a.counterparty && ` · owed by ${a.counterparty}`}
           {a.number && ` · ${maskNumber(a.number)}`}
         </span>
       </h1>
       <div className="max-w-md">
         <AccountCard a={a} currency={currency} />
       </div>
-      {a.type === "CREDIT" && a.owed > 0 && (
-        <Link href="/add?type=TRANSFER" className="inline-block rounded-full bg-sky-600 px-5 py-2.5 text-sm font-semibold text-white shadow">
-          Pay this card from a bank account
+      {(a.type === "CREDIT" || a.type === "LOAN") && a.owed > 0 && (
+        <Link href={`/add?type=TRANSFER&mode=PAY&to=${a.id}`} className="inline-block rounded-full bg-rose-600 px-5 py-2.5 text-sm font-semibold text-white shadow">
+          Pay this {a.type === "CREDIT" ? "card" : "loan"}
+        </Link>
+      )}
+      {a.type === "LENT" && a.balance > 0 && (
+        <Link href={`/add?type=TRANSFER&mode=RECEIVE&from=${a.id}`} className="inline-block rounded-full bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white shadow">
+          Record a repayment
         </Link>
       )}
       <Card>
@@ -56,7 +65,7 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
         </CardTitle>
         <AccountForm
           action={updateAccount.bind(null, id)}
-          members={members}
+          members={members.filter(canHold)}
           currency={currency}
           submitLabel="Save changes"
           initial={{
@@ -71,6 +80,10 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
             interestRate: a.interestRate,
             startDate: a.startDate ? dayInput(a.startDate) : "",
             maturityDate: a.maturityDate ? dayInput(a.maturityDate) : "",
+            principal: a.principal,
+            outstanding: a.type === "LOAN" ? a.owed : Math.max(0, a.balance),
+            installment: a.installment,
+            counterparty: a.counterparty,
           }}
         />
       </Card>

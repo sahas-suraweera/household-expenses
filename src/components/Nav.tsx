@@ -7,8 +7,8 @@ const LINKS = [
   { href: "/", label: "Home", icon: "🏠" },
   { href: "/accounts", label: "Accounts", icon: "👛" },
   { href: "/add", label: "Add", icon: "➕", primary: true },
+  { href: "/loans", label: "Loans", icon: "💳" },
   { href: "/transactions", label: "History", icon: "📋" },
-  { href: "/year", label: "Reports", icon: "📊" },
 ];
 
 export default function Nav({ variant }: { variant: "top" | "bottom" }) {
@@ -32,6 +32,19 @@ export default function Nav({ variant }: { variant: "top" | "bottom" }) {
             + Add entry
           </Link>
         </div>
+        <Link
+          href="/year"
+          aria-label="Reports"
+          className={`grid h-10 w-10 place-items-center rounded-full text-lg md:hidden ${active("/year") ? "bg-slate-100" : "hover:bg-slate-50"}`}
+        >
+          📊
+        </Link>
+        <Link
+          href="/year"
+          className={`hidden rounded-full px-3 py-2 text-sm font-medium md:block ${active("/year") ? "bg-slate-100 text-[#1f4e78]" : "text-slate-600 hover:bg-slate-50"}`}
+        >
+          Reports
+        </Link>
         <Link
           href="/settings"
           aria-label="Settings"

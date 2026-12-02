@@ -52,7 +52,7 @@ export async function importWorkbook(buffer: ArrayBuffer): Promise<ImportResult>
       if (member) {
         const name = memberName(member);
         const m = await db.member.upsert({ where: { name }, create: { name, sortOrder: 50 }, update: {} });
-        if (!(await db.account.count({ where: { ownerId: m.id } })))
+        if (m.name !== "Other" && !(await db.account.count({ where: { ownerId: m.id } })))
           await db.account.create({ data: { name: "Cash", type: "CASH", ownerId: m.id } });
         res.members++;
       }

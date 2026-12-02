@@ -75,9 +75,15 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ m
             </div>
           )}
           <div>
-            <div className="text-xs text-slate-500">Credit card loans</div>
+            <div className="text-xs text-slate-500">Loans & cards owed</div>
             <div className={`text-xl font-bold ${t.owed > 0 ? "text-rose-700" : ""}`}>{money(t.owed, cur)}</div>
           </div>
+          {t.lent > 0 && (
+            <div>
+              <div className="text-xs text-slate-500">Owed to us</div>
+              <div className="text-xl font-bold text-teal-700">{money(t.lent, cur)}</div>
+            </div>
+          )}
           <div>
             <div className="text-xs text-slate-500">Net worth</div>
             <div className={`text-xl font-bold ${t.net < 0 ? "text-rose-700" : "text-sky-800"}`}>{money(t.net, cur)}</div>
@@ -127,7 +133,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ m
 
               <div className="mt-3">
                 <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Money sources</div>
-                {p.accounts.length ? (
+                {p.member.name === "Other" ? (
+                  <p className="text-xs text-slate-400">Money received for others; held in the family’s accounts.</p>
+                ) : p.accounts.length ? (
                   <ul className="divide-y divide-slate-100 rounded-xl border border-slate-100">
                     {p.accounts.map((a) => (
                       <li key={a.id}>
@@ -135,7 +143,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ m
                           <span>
                             {ACCOUNT_TYPES[a.type as AccountType].icon} {a.name}
                           </span>
-                          {a.type === "CREDIT" ? (
+                          {a.type === "LOAN" ? (
+                            <span className="text-xs text-rose-700">owes <b>{money(a.owed, cur)}</b></span>
+                          ) : a.type === "LENT" ? (
+                            <span className="text-xs text-teal-700">owed to us <b>{money(a.balance, cur)}</b></span>
+                          ) : a.type === "CREDIT" ? (
                             <span className="text-right text-xs">
                               <span className="text-slate-500">avail.</span> <b>{money(a.available, cur)}</b>
                               {a.owed > 0 && <span className="block text-rose-700">owes {money(a.owed, cur)}</span>}

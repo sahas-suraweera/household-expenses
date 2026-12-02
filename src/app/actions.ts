@@ -58,9 +58,93 @@ async function readTx(fd: FormData) {
   };
 }
 
+/** Finds (or creates) an item under a group, used for interest paid/received. */
+async function itemId(kind: "INCOME" | "EXPENSE", groupName: string, itemName: string) {
+  let group = await db.category.findFirst({ where: { kind, parentId: null, name: groupName } });
+  group ??= await db.category.create({ data: { kind, name: groupName, icon: kind === "INCOME" ? "📈" : "🏦", sortOrder: 90 } });
+  if (!itemName) return group.id;
+  const item =
+    (await db.category.findFirst({ where: { parentId: group.id, name: itemName } })) ??
+    (await db.category.create({ data: { kind, name: itemName, parentId: group.id, sortOrder: 90 } }));
+  return item.id;
+}
+
+type Split = { categoryId: number; amount: number };
+function readSplits(fd: FormData): Split[] {
+  try {
+    const raw = JSON.parse(str(fd.get("splits")) || "[]") as { categoryId: unknown; amount: unknown }[];
+    return raw
+      .map((r) => ({ categoryId: Number(r.categoryId), amount: Math.round(Number(r.amount) * 100) / 100 }))
+      .filter((r) => r.categoryId > 0 && r.amount > 0);
+  } catch {
+    return [];
+  }
+}
+
 export async function addTransaction(_: FormState, fd: FormData): Promise<FormState> {
+  // A split bill: one payment spread across several items (e.g. a bulk grocery shop).
+  const splits = fd.get("type") === "EXPENSE" ? readSplits(fd) : [];
+  if (splits.length) {
+    const total = Math.round(splits.reduce((a, x) => a + x.amount, 0) * 100) / 100;
+    fd.set("amount", String(total));
+    fd.set("categoryId", String(splits[0].categoryId));
+  }
+
   const r = await readTx(fd);
   if ("error" in r) return { error: r.error };
+
+  if (splits.length) {
+    const desc = r.data.description || "Split bill";
+    await db.transaction.createMany({
+      data: splits.map((x) => ({ ...r.data, categoryId: x.categoryId, amount: x.amount, description: desc })),
+    });
+    refresh();
+    return { ok: `Saved bill of ${r.data.amount.toLocaleString("en-LK")} split into ${splits.length} items` };
+  }
+
+  // Loan / card payments and repayments can include an interest part, recorded separately.
+  const interest = Math.round(num(fd.get("interest")) * 100) / 100;
+  if (r.data.type === "TRANSFER" && interest > 0) {
+    if (interest > r.data.amount) return { error: "The interest part can't be more than the total." };
+    const [from, to] = await Promise.all([
+      db.account.findUnique({ where: { id: r.data.accountId } }),
+      db.account.findUnique({ where: { id: r.data.toAccountId! } }),
+    ]);
+    if (to?.type === "CREDIT")
+      return { error: "For a credit card, enter the full payment with no interest part. Card interest is already in what the card owes." };
+    const principal = Math.round((r.data.amount - interest) * 100) / 100;
+    const base = { date: r.data.date, memberId: r.data.memberId, notes: r.data.notes };
+    if (to?.type === "LOAN") {
+      // paying a loan installment: interest is an expense from the paying account, the rest reduces the loan
+      await db.transaction.create({
+        data: {
+          ...base,
+          type: "EXPENSE",
+          amount: interest,
+          accountId: r.data.accountId,
+          categoryId: await itemId("EXPENSE", "Loans & EMI", "Loan interest"),
+          description: `Interest on ${to.name}`,
+        },
+      });
+    } else if (from?.type === "LENT") {
+      // repayment received: interest is income into the receiving account, the rest reduces what they owe
+      await db.transaction.create({
+        data: {
+          ...base,
+          type: "INCOME",
+          amount: interest,
+          accountId: r.data.toAccountId,
+          memberId: r.data.toMemberId ?? r.data.memberId,
+          categoryId: await itemId("INCOME", "Interest & investments", ""),
+          description: `Interest from ${from.counterparty || from.name}`,
+        },
+      });
+    }
+    if (principal > 0) await db.transaction.create({ data: { ...r.data, amount: principal } });
+    refresh();
+    return { ok: `Saved ${r.data.amount.toLocaleString("en-LK")} (interest ${interest.toLocaleString("en-LK")})` };
+  }
+
   await db.transaction.create({ data: r.data });
   refresh();
   const what = r.data.type === "INCOME" ? "income" : r.data.type === "EXPENSE" ? "expense" : "transfer";
@@ -132,27 +216,40 @@ export async function deleteCategory(catId: number) {
  * `txEffect` is what existing entries already add to the balance, so the opening value is set to make today's
  * balance match what was typed.
  */
+const ACCOUNT_KINDS = ["CASH", "BANK", "CREDIT", "FD", "LOAN", "LENT"];
+
 function readAccount(fd: FormData, txEffect = 0) {
-  const type = ["CASH", "BANK", "CREDIT", "FD"].includes(str(fd.get("type"))) ? str(fd.get("type")) : "CASH";
+  const type = ACCOUNT_KINDS.includes(str(fd.get("type"))) ? str(fd.get("type")) : "CASH";
   const creditLimit = type === "CREDIT" ? num(fd.get("creditLimit")) : 0;
   const available = fd.get("available") === "" || fd.get("available") === null ? creditLimit : num(fd.get("available"));
-  const today = type === "CREDIT" ? -(creditLimit - available) : num(fd.get("balance"));
-  const bankName = type === "CASH" ? "" : str(fd.get("bankName"));
+  const principal = type === "LOAN" || type === "LENT" ? num(fd.get("principal")) : 0;
+  const outstanding = fd.get("outstanding") === "" || fd.get("outstanding") === null ? principal : num(fd.get("outstanding"));
+  // today's balance: negative while we owe (cards, loans taken), positive while owed to us (loans given)
+  const today =
+    type === "CREDIT" ? -(creditLimit - available) : type === "LOAN" ? -outstanding : type === "LENT" ? outstanding : num(fd.get("balance"));
+  const bankName = type === "CASH" || type === "LENT" ? "" : str(fd.get("bankName"));
+  const counterparty = type === "LENT" ? str(fd.get("counterparty")) : "";
+  const dated = type === "FD" || type === "LOAN" || type === "LENT";
   const day = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(str(fd.get(k))) ? parseDay(str(fd.get(k))) : null);
+  const fallbackName = type === "LENT" ? (counterparty ? `Loan to ${counterparty}` : "") : type === "LOAN" && bankName ? `${bankName} loan` : bankName;
   return {
     data: {
-      name: str(fd.get("name")) || bankName,
+      name: str(fd.get("name")) || fallbackName,
       type,
       bankName,
-      number: type === "CASH" ? "" : str(fd.get("number")).replace(/\s+/g, ""),
+      counterparty,
+      number: type === "CASH" || type === "LENT" ? "" : str(fd.get("number")).replace(/\s+/g, ""),
       ownerId: id(fd.get("ownerId")),
       opening: Math.round((today - txEffect) * 100) / 100,
       creditLimit,
-      interestRate: type === "FD" ? num(fd.get("interestRate")) : 0,
-      startDate: type === "FD" ? day("startDate") : null,
-      maturityDate: type === "FD" ? day("maturityDate") : null,
+      principal,
+      installment: type === "LOAN" ? num(fd.get("installment")) : 0,
+      interestRate: dated ? num(fd.get("interestRate")) : 0,
+      startDate: dated ? day("startDate") : null,
+      maturityDate: dated ? day("maturityDate") : null,
     },
     available,
+    outstanding,
   };
 }
 
@@ -162,16 +259,25 @@ function checkAccount(r: ReturnType<typeof readAccount>): string | null {
   if (!d.ownerId) return "Choose whose account it is.";
   if (d.type === "CREDIT" && !(d.creditLimit > 0)) return "Enter the card’s credit limit.";
   if (d.type === "CREDIT" && (r.available < 0 || r.available > d.creditLimit)) return "Available amount must be between 0 and the limit.";
-  if (d.type !== "CASH" && !d.bankName) return "Enter the bank name.";
+  if (["BANK", "CREDIT", "FD"].includes(d.type) && !d.bankName) return "Enter the bank name.";
+  if (d.type === "LOAN" && !d.bankName) return "Enter who gave the loan (bank or person).";
+  if (d.type === "LENT" && !d.counterparty) return "Enter who you gave the loan to.";
+  if ((d.type === "LOAN" || d.type === "LENT") && r.outstanding > d.principal && d.principal > 0) return "Amount still to pay can't be more than the loan amount.";
   if (d.type === "FD" && d.startDate && d.maturityDate && d.maturityDate <= d.startDate) return "Maturity date must be after the start date.";
   return null;
+}
+
+async function ownerCanHold(ownerId: number | null) {
+  const m = ownerId ? await db.member.findUnique({ where: { id: ownerId } }) : null;
+  return !!m && m.name !== "Other";
 }
 
 export async function addAccount(_: FormState, fd: FormData): Promise<FormState> {
   const r = readAccount(fd);
   const err = checkAccount(r);
   if (err) return { error: err };
-  await db.account.create({ data: { ...r.data, sortOrder: { CASH: 0, BANK: 1, CREDIT: 2, FD: 3 }[r.data.type] ?? 4 } });
+  if (!(await ownerCanHold(r.data.ownerId))) return { error: "Accounts can only belong to Susil, Sahas or Manavi." };
+  await db.account.create({ data: { ...r.data, sortOrder: { CASH: 0, BANK: 1, FD: 2, CREDIT: 3, LOAN: 4, LENT: 5 }[r.data.type] ?? 6 } });
   refresh();
   return { ok: `Added ${r.data.name}` };
 }
@@ -186,6 +292,7 @@ export async function updateAccount(accId: number, _: FormState, fd: FormData): 
   const r = readAccount(fd, txEffect);
   const err = checkAccount(r);
   if (err) return { error: err };
+  if (!(await ownerCanHold(r.data.ownerId))) return { error: "Accounts can only belong to Susil, Sahas or Manavi." };
   await db.account.update({ where: { id: accId }, data: r.data });
   refresh();
   return { ok: "Saved" };
@@ -211,7 +318,7 @@ export async function addMember(fd: FormData) {
   const name = str(fd.get("name"));
   if (name) {
     const m = await db.member.upsert({ where: { name }, create: { name, sortOrder: 50 }, update: {} });
-    if (!(await db.account.count({ where: { ownerId: m.id } })))
+    if (m.name !== "Other" && !(await db.account.count({ where: { ownerId: m.id } })))
       await db.account.create({ data: { name: "Cash", type: "CASH", ownerId: m.id } });
   }
   refresh();

@@ -1,23 +1,27 @@
 import { db } from "./db";
 
 export const MEMBERS = ["Sahas", "Manavi", "Susil", "Other"];
+/** "Other" can receive income but never holds accounts, cards or loans. */
+export const NO_ACCOUNTS = "Other";
+export const canHold = (m: { name: string }) => m.name !== NO_ACCOUNTS;
 
 type Tree = [name: string, icon: string, items: string[]][];
 
 export const EXPENSE_TREE: Tree = [
-  ["Groceries", "🛒", ["Rice & grains", "Vegetables", "Fruits", "Meat & fish", "Dairy & eggs", "Spices & dry goods", "Bread & bakery", "Snacks & drinks", "Cleaning & toiletries"]],
+  ["Groceries", "🛒", ["Monthly bulk shop", "Rice & grains", "Vegetables", "Fruits", "Meat & fish", "Dairy & eggs", "Spices & dry goods", "Bread & bakery", "Snacks & drinks", "Cleaning & toiletries"]],
   ["Utilities", "💡", ["Electricity", "Water", "Gas", "Phone", "Internet", "TV"]],
   ["Housing", "🏠", ["Rent", "Repairs & maintenance", "Furniture & appliances", "Household items"]],
-  ["Transport", "🚌", ["Fuel", "Bus & train", "Taxi / PickMe", "Vehicle service", "Parking & tolls"]],
+  ["Transport", "🚌", ["Bus", "Train", "Season ticket", "Fuel", "Taxi / PickMe", "Vehicle service", "Parking & tolls", "Other"]],
   ["Food outside", "🍛", ["Restaurants", "Takeaway", "Office / school lunch"]],
   ["Health", "💊", ["Doctor", "Medicines", "Tests & scans"]],
   ["Education", "📚", ["School / university fees", "Tuition classes", "Books & stationery"]],
   ["Clothing & personal", "👕", ["Clothing", "Shoes", "Salon & personal care"]],
   ["Insurance", "🛡️", ["Life", "Health", "Vehicle"]],
-  ["Loans & EMI", "🏦", ["Loan repayment", "Leasing", "Credit card interest & fees"]],
+  ["Loans & EMI", "🏦", ["Loan interest", "Credit card interest & fees", "Leasing"]],
   ["Donations & religious", "🪔", ["Temple / church", "Charity", "Alms giving"]],
   ["Gifts & celebrations", "🎁", ["Gifts", "Weddings & events", "Festivals"]],
   ["Entertainment", "🎬", ["Subscriptions", "Outings & trips"]],
+  ["Company expenses", "🏢", ["Travel", "Supplies", "Client meetings", "Fuel", "Other"]],
   ["Savings & investments", "🐖", ["Fixed deposit", "Savings deposit"]],
   ["Other", "🏷️", []],
 ];
@@ -31,7 +35,7 @@ export const INCOME_TREE: Tree = [
   ["Other income", "💰", []],
 ];
 
-export const ICON_CHOICES = ["🛒", "💡", "🏠", "🚌", "🍛", "💊", "📚", "👕", "🛡️", "🏦", "🪔", "🎁", "🎬", "🐖", "🏷️", "💼", "🧾", "📈", "💰", "🐶", "👶", "✈️", "📱", "🔧", "☕", "🎓", "🚗", "💇"];
+export const ICON_CHOICES = ["🏢", "🛒", "💡", "🏠", "🚌", "🍛", "💊", "📚", "👕", "🛡️", "🏦", "🪔", "🎁", "🎬", "🐖", "🏷️", "💼", "🧾", "📈", "💰", "🐶", "👶", "✈️", "📱", "🔧", "☕", "🎓", "🚗", "💇"];
 
 export async function createCategoryTree() {
   for (const [kind, tree] of [["EXPENSE", EXPENSE_TREE], ["INCOME", INCOME_TREE]] as const) {
@@ -50,12 +54,8 @@ export async function ensureDefaults() {
   }
   if ((await db.category.count()) === 0) await createCategoryTree();
   if ((await db.account.count()) === 0) {
-    const members = await db.member.findMany({ where: { name: { in: MEMBERS } } });
-    for (const m of members) {
-      await db.account.create({
-        data: { name: m.name === "Other" ? "Home cash" : "Cash", type: "CASH", ownerId: m.id, sortOrder: 0 },
-      });
-    }
+    const members = await db.member.findMany({ where: { name: { in: MEMBERS.filter((n) => n !== NO_ACCOUNTS) } } });
+    for (const m of members) await db.account.create({ data: { name: "Cash", type: "CASH", ownerId: m.id, sortOrder: 0 } });
   }
   if (!(await db.setting.findUnique({ where: { key: "currency" } })))
     await db.setting.create({ data: { key: "currency", value: "LKR" } });

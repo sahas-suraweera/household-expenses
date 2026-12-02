@@ -4,14 +4,19 @@ FamilyMan is a simple, phone-friendly household money app for Sahas, Manavi and 
 
 - **Home**: this month's money in, money out and savings, cash & bank vs credit card loans, each person with their money sources (accounts) and income sources, and spending by category against budget
 - **Accounts**: under each person, add cash wallets, bank accounts (bank name, nickname, account number shown as •••• 1234, balance), credit cards (limit + available amount; used amount is the loan) and fixed deposits (amount, rate, start and maturity dates, expected interest)
-- **Add**: step-by-step entry: money out, money in, or move money / pay a card; pick a category and item (e.g. Utilities › Electricity) and the account used
+- **Loans**: credit cards, loans we took (bank loans, leasing, family) and loans we gave, with what's owed each way
+- **Add**: step-by-step entry: money out (with **split bill** for a bulk shop), money in (for Sahas, Manavi, Susil or Other), and transfers: move money, pay a loan or card (loan interest recorded separately), give a loan, repayment received. Accounts show bank, nickname and last 4 digits so two cards can be told apart
 - **History**: every entry by month, filterable by person and type, with edit and delete
 - **Reports**: month-by-month chart and a category/item table for the whole year
 - **Settings**: people, categories with items and monthly budgets, income sources, import from Excel, download to Excel
 
 ### How credit cards work
 Spending on a card is counted as an expense when it happens, and adds to what's owed on the card (the loan); the card's available limit goes down.
-Paying the card from a bank account is a **Move / pay card** entry. It lowers the loan and the bank balance, and isn't counted as spending a second time.
+Paying the card is a **Pay a loan or card** entry for the full amount. It lowers the loan and the bank balance, and isn't counted as spending a second time.
+Card interest/fees are already in what the card owes; record them from the statement as Money out → Loans & EMI › Credit card interest & fees, paid with the card.
+For a **loan installment**, enter the total and the interest part: the interest is counted as spending and the rest lowers the loan.
+
+Only Sahas, Manavi and Susil hold accounts, cards and loans. "Other" can receive income but has no accounts.
 
 ## Run it
 

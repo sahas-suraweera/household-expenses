@@ -16,7 +16,8 @@ model Member {
   received  Transaction[] @relation("toMember")
 }
 
-/// type is "CASH", "BANK", "CREDIT" or "FD" (fixed deposit).
+/// type is "CASH", "BANK", "FD" (fixed deposit), "CREDIT" (credit card), "LOAN" (a loan we took) or "LENT" (a loan we gave).
+/// CREDIT and LOAN have a negative balance while money is owed; LENT has a positive balance while it is owed to us.
 /// opening: balance when the account was added. For a credit card, type what you already owe as a positive number;
 /// it is stored as a negative balance (money owed).
 model Account {
@@ -31,7 +32,11 @@ model Account {
   owner       Member?       @relation(fields: [ownerId], references: [id])
   opening     Float         @default(0)
   creditLimit Float         @default(0)
-  /// fixed deposits: annual interest rate (%), start and maturity dates
+  /// loans: original amount and monthly installment; counterparty = who we lent to (LENT)
+  principal    Float        @default(0)
+  installment  Float        @default(0)
+  counterparty String       @default("")
+  /// fixed deposits and loans: annual interest rate (%), start and maturity / end / due dates
   interestRate Float        @default(0)
   startDate    DateTime?
   maturityDate DateTime?

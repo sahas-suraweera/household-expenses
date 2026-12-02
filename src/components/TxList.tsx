@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { deleteTransaction } from "@/app/actions";
-import { ACCOUNT_TYPES, catIconOf, catLabel, type AccountType, type TxRow } from "@/lib/data";
+import { ACCOUNT_TYPES, accountLabel, catIconOf, catLabel, type AccountType, type TxRow } from "@/lib/data";
 import { dayLabel, money, type TxType } from "@/lib/format";
 import DeleteButton from "./DeleteButton";
 import { Empty, TYPE_STYLE } from "./ui";
@@ -37,7 +37,7 @@ export default function TxList({
               // On an account page, a transfer into this account is shown as money in.
               const sign = isTransfer && highlightAccount ? (t.toAccountId === highlightAccount ? "+" : "−") : s.sign;
               const title = isTransfer
-                ? `${t.account?.name ?? "?"} → ${t.toAccount?.name ?? "?"}`
+                ? `${t.account ? accountLabel(t.account) : "?"} → ${t.toAccount ? accountLabel(t.toAccount) : "?"}`
                 : catLabel(t) || "—";
               return (
                 <li key={t.id} className="flex items-center gap-3 bg-white px-3 py-3">
@@ -50,7 +50,7 @@ export default function TxList({
                       </span>
                       {!isTransfer && t.account && (
                         <>
-                          {" "}· {accIcon(t.account.type)} {t.account.name}
+                          {" "}· {accIcon(t.account.type)} {accountLabel(t.account)}
                         </>
                       )}
                       {t.description && <> · {t.description}</>}

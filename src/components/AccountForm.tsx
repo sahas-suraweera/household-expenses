@@ -7,9 +7,11 @@ import { maskNumber, money } from "@/lib/format";
 type Member = { id: number; name: string };
 const TYPES = [
   { v: "BANK", label: "🏦 Bank account" },
-  { v: "CREDIT", label: "💳 Credit card" },
   { v: "FD", label: "🏛️ Fixed deposit" },
   { v: "CASH", label: "💵 Cash" },
+  { v: "CREDIT", label: "💳 Credit card" },
+  { v: "LOAN", label: "🏦 Loan we took" },
+  { v: "LENT", label: "🤝 Loan we gave" },
 ];
 
 export type AccountInitial = {
@@ -24,6 +26,10 @@ export type AccountInitial = {
   interestRate: number;
   startDate: string;
   maturityDate: string;
+  principal: number;
+  outstanding: number;
+  installment: number;
+  counterparty: string;
 };
 
 /** initial: today's values — balance for cash/bank/FD, limit + available for credit cards. */
@@ -34,6 +40,7 @@ export default function AccountForm({
   initial,
   submitLabel = "Add account",
   owner,
+  kinds,
 }: {
   action: (s: FormState, fd: FormData) => Promise<FormState>;
   members: Member[];
@@ -42,12 +49,19 @@ export default function AccountForm({
   submitLabel?: string;
   /** Fixes the owner (form shown under that person). */
   owner?: Member;
+  /** Which account types can be chosen. */
+  kinds?: string[];
 }) {
-  const [type, setType] = useState(initial?.type ?? "BANK");
+  const types = TYPES.filter((t) => !kinds || kinds.includes(t.v) || t.v === initial?.type);
+  const [type, setType] = useState(initial?.type ?? types[0].v);
   const [ownerId, setOwnerId] = useState<number | null>(owner?.id ?? initial?.ownerId ?? null);
   const [limit, setLimit] = useState(initial?.creditLimit ? String(initial.creditLimit) : "");
   const [available, setAvailable] = useState(initial?.type === "CREDIT" ? String(initial.available) : "");
   const [number, setNumber] = useState(initial?.number ?? "");
+  const [loan, setLoan] = useState({
+    principal: initial?.principal ? String(initial.principal) : "",
+    outstanding: initial && (initial.type === "LOAN" || initial.type === "LENT") ? String(initial.outstanding) : "",
+  });
   const [fd, setFd] = useState({
     amount: initial?.type === "FD" ? String(initial.balance) : "",
     rate: initial?.interestRate ? String(initial.interestRate) : "",
@@ -62,6 +76,7 @@ export default function AccountForm({
       setLimit("");
       setAvailable("");
       setNumber("");
+      setLoan({ principal: "", outstanding: "" });
       setFd({ amount: "", rate: "", start: "", end: "" });
     }
     return r;
@@ -80,7 +95,11 @@ export default function AccountForm({
   const termDays = fd.start && fd.end ? Math.max(0, Math.round((Date.parse(fd.end) - Date.parse(fd.start)) / 86400000)) : 0;
   const fdInterest = Math.round(((fdAmount * (Number(fd.rate) || 0)) / 100) * (termDays / 365) * 100) / 100;
 
-  const numberLabel = type === "CREDIT" ? "Card number" : type === "FD" ? "FD / certificate number" : "Account number";
+  const numberLabel =
+    type === "CREDIT" ? "Card number" : type === "FD" ? "FD / certificate number" : type === "LOAN" ? "Loan account number" : "Account number";
+  const lp = Number(loan.principal) || 0;
+  const lo = loan.outstanding === "" ? lp : Number(loan.outstanding) || 0;
+  const paidPct = lp > 0 ? Math.max(0, Math.min(100, Math.round(((lp - lo) / lp) * 100))) : 0;
 
   return (
     <form action={formAction} key={key} className="space-y-4">
@@ -99,7 +118,7 @@ export default function AccountForm({
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        {TYPES.map((t) => (
+        {types.map((t) => (
           <button type="button" key={t.v} className={chip(type === t.v)} onClick={() => setType(t.v)}>
             {t.label}
           </button>
@@ -107,24 +126,48 @@ export default function AccountForm({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        {type !== "CASH" && (
+        {type === "LENT" ? (
           <label className="block">
-            <span className={label}>Bank name</span>
-            <input name="bankName" defaultValue={initial?.bankName} placeholder="e.g. BOC, Sampath, HNB, Commercial" className={input} />
+            <span className={label}>Given to (who owes us)</span>
+            <input name="counterparty" defaultValue={initial?.counterparty} placeholder="e.g. Uncle Nimal" className={input} />
           </label>
+        ) : (
+          type !== "CASH" && (
+            <label className="block">
+              <span className={label}>{type === "LOAN" ? "Lender (bank or person)" : "Bank name"}</span>
+              <input
+                name="bankName"
+                defaultValue={initial?.bankName}
+                placeholder={type === "LOAN" ? "e.g. BOC, LB Finance, Aunt Kamala" : "e.g. BOC, Sampath, HNB, Commercial"}
+                className={input}
+              />
+            </label>
+          )
         )}
         <label className="block">
           <span className={label}>Nickname</span>
           <input
             name="name"
             defaultValue={initial?.name}
-            placeholder={type === "CREDIT" ? "e.g. Sampath Visa" : type === "FD" ? "e.g. 1-year FD" : type === "BANK" ? "e.g. Salary account" : "e.g. Wallet"}
+            placeholder={
+              type === "CREDIT"
+                ? "e.g. Sampath Visa"
+                : type === "FD"
+                  ? "e.g. 1-year FD"
+                  : type === "BANK"
+                    ? "e.g. Salary account"
+                    : type === "LOAN"
+                      ? "e.g. Housing loan, Bike leasing"
+                      : type === "LENT"
+                        ? "optional"
+                        : "e.g. Wallet"
+            }
             className={input}
           />
         </label>
       </div>
 
-      {type !== "CASH" && (
+      {type !== "CASH" && type !== "LENT" && (
         <label className="block">
           <span className={label}>
             {numberLabel} <span className="font-normal text-slate-400">(optional, shown as {maskNumber(number || "0000") })</span>
@@ -174,6 +217,68 @@ export default function AccountForm({
               <p className="mt-2 text-xs text-slate-500">
                 Spending on the card adds to the loan and lowers the available amount. Paying the card (Move / pay card) lowers the loan and
                 gives the limit back.
+              </p>
+            </div>
+          )}
+        </>
+      )}
+
+      {(type === "LOAN" || type === "LENT") && (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className={label}>{type === "LOAN" ? "Loan amount we got" : "Amount we gave"} ({currency})</span>
+              <input name="principal" type="number" min="0" step="any" value={loan.principal} onChange={(e) => setLoan({ ...loan, principal: e.target.value })} placeholder="e.g. 500000" className={input} />
+            </label>
+            <label className="block">
+              <span className={label}>{type === "LOAN" ? "Still to pay back now" : "Still to be paid back to us"} ({currency})</span>
+              <input
+                name="outstanding"
+                type="number"
+                min="0"
+                step="any"
+                value={loan.outstanding}
+                onChange={(e) => setLoan({ ...loan, outstanding: e.target.value })}
+                placeholder={lp ? String(lp) : "0"}
+                className={input}
+              />
+            </label>
+            <label className="block">
+              <span className={label}>Interest rate (% per year, optional)</span>
+              <input name="interestRate" type="number" min="0" step="any" defaultValue={initial?.interestRate || ""} placeholder="0" className={input} />
+            </label>
+            {type === "LOAN" ? (
+              <label className="block">
+                <span className={label}>Monthly installment ({currency})</span>
+                <input name="installment" type="number" min="0" step="any" defaultValue={initial?.installment || ""} placeholder="e.g. 25000" className={input} />
+              </label>
+            ) : (
+              <div />
+            )}
+            <label className="block">
+              <span className={label}>{type === "LOAN" ? "Start date" : "Date given"}</span>
+              <input name="startDate" type="date" defaultValue={initial?.startDate} className={input} />
+            </label>
+            <label className="block">
+              <span className={label}>{type === "LOAN" ? "Last installment / end date" : "Promised to pay back by"}</span>
+              <input name="maturityDate" type="date" defaultValue={initial?.maturityDate} className={input} />
+            </label>
+          </div>
+          {lp > 0 && (
+            <div className={`rounded-xl p-3 text-sm ${type === "LOAN" ? "bg-rose-50" : "bg-teal-50"}`}>
+              <div className="flex justify-between">
+                <span className="text-slate-600">{type === "LOAN" ? "Paid back so far" : "Received back so far"}</span>
+                <b>
+                  {money(lp - lo, currency)} ({paidPct}%)
+                </b>
+              </div>
+              <div className="mt-2 h-2 rounded-full bg-white">
+                <div className={`h-2 rounded-full ${type === "LOAN" ? "bg-rose-500" : "bg-teal-500"}`} style={{ width: `${paidPct}%` }} />
+              </div>
+              <p className="mt-2 text-xs text-slate-500">
+                {type === "LOAN"
+                  ? "Record each installment with Pay a loan or card. The amount still to pay goes down; you can enter the interest part separately."
+                  : "When they pay you back, use Repayment received. The amount still owed to you goes down."}
               </p>
             </div>
           )}
