@@ -198,6 +198,8 @@ export async function yearOverview(year: number) {
     income: byMonth((t) => t.type === "INCOME"),
     expense: byMonth((t) => t.type === "EXPENSE"),
     rows,
+    /** Spending for each person (who it was for), month by month. */
+    byPerson: setup.members.map((m) => ({ id: m.id, name: m.name, months: byMonth((t) => t.type === "EXPENSE" && t.memberId === m.id) })),
     currency: setup.currency,
   };
 }

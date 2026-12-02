@@ -1,6 +1,7 @@
 import { addTransaction } from "@/app/actions";
 import TransactionForm, { type TransferMode } from "@/components/TransactionForm";
 import { Card } from "@/components/ui";
+import { getMe } from "@/lib/auth";
 import { accountBalances, getSetup, payeeList } from "@/lib/data";
 import { todayInput, type TxType } from "@/lib/format";
 
@@ -22,6 +23,7 @@ export default async function AddPage({ searchParams }: { searchParams: Promise<
           accounts={accounts}
           currency={currency}
           payees={await payeeList()}
+          me={await getMe()}
           initial={{
             type: start,
             mode: startMode,

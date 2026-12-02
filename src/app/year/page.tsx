@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import Link from "next/link";
 import { Card, CardTitle } from "@/components/ui";
 import PeopleReport from "@/components/PeopleReport";
+import ReportCharts from "@/components/ReportCharts";
 import { peopleReport, yearOverview } from "@/lib/data";
 import { money } from "@/lib/format";
 import type { Group } from "@/lib/data";
@@ -55,6 +56,8 @@ export default async function YearPage({ searchParams }: { searchParams: Promise
         </div>
         <PeopleReport everyone={people.everyone} people={people.people} currency={people.currency} period={period} />
       </section>
+
+      <ReportCharts everyone={people.everyone} people={people.people} byPerson={o.byPerson} year={year} period={period} currency={people.currency} />
 
       <h2 className="pt-2 text-base font-semibold text-slate-800">Year at a glance · {year}</h2>
       <div className="grid gap-3 sm:grid-cols-3">

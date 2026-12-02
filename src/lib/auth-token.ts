@@ -32,3 +32,26 @@ export function readToken(token: string | undefined): number | null {
   if (Number(exp) < Date.now()) return null;
   return Number(id) || null;
 }
+
+// ---------- admin mode: a short-lived unlock, tied to the signed-in user
+
+export const ADMIN_COOKIE = "fm_admin";
+export const ADMIN_MINUTES = 30;
+
+/** token = "<userId>.<expiresMs>.<signature>", signed under a separate "admin" label */
+export function makeAdminToken(userId: number) {
+  const payload = `${userId}.${Date.now() + ADMIN_MINUTES * 60000}`;
+  return `${payload}.${sign(`admin.${payload}`)}`;
+}
+
+/** True if the admin token is genuine, unexpired and belongs to this user. */
+export function readAdminToken(token: string | undefined, userId: number): boolean {
+  if (!token) return false;
+  const parts = token.split(".");
+  if (parts.length !== 3) return false;
+  const [id, exp, sig] = parts;
+  const expected = Buffer.from(sign(`admin.${id}.${exp}`));
+  const given = Buffer.from(sig);
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return false;
+  return Number(exp) >= Date.now() && Number(id) === userId;
+}

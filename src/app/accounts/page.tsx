@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { addAccount } from "@/app/actions";
 import AccountCard from "@/components/AccountCard";
+import { getMe } from "@/lib/auth";
+import { mayUse } from "@/lib/perm";
 import AccountForm from "@/components/AccountForm";
 import { Card } from "@/components/ui";
 import { MONEY_TYPES, accountBalances, getSetup, totals } from "@/lib/data";
@@ -15,6 +17,7 @@ export default async function AccountsPage() {
   const [{ members, currency }, accounts] = await Promise.all([getSetup(), accountBalances()]);
   const t = totals(accounts);
   const holders = members.filter(canHold);
+  const me = await getMe();
 
   return (
     <div className="space-y-5">
@@ -98,14 +101,16 @@ export default async function AccountsPage() {
                 <span className="ml-auto text-[#1f4e78]">Loans ›</span>
               </Link>
             )}
+            {mayUse(me, m.id) && (
             <DialogButton
               label={<>＋ Add bank account, fixed deposit or cash for {m.name}</>}
               className="mt-3 w-full rounded-2xl border-2 border-dashed border-slate-200 px-4 py-3 text-left text-sm font-semibold text-[#1f4e78] hover:bg-slate-50"
               title={`New account for ${m.name}`}
               subtitle="Bank account, fixed deposit or cash wallet"
             >
-              <AccountForm action={addAccount} members={holders} owner={m} currency={currency} kinds={["BANK", "FD", "CASH"]} submitLabel={`Add to ${m.name}`} />
+              <AccountForm action={addAccount} members={holders.filter((x) => mayUse(me, x.id))} owner={m} currency={currency} kinds={["BANK", "FD", "CASH"]} submitLabel={`Add to ${m.name}`} />
             </DialogButton>
+            )}
           </Card>
         );
       })}

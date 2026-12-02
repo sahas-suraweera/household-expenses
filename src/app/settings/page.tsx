@@ -4,7 +4,9 @@ import {
 } from "@/app/actions";
 import DeleteButton from "@/components/DeleteButton";
 import { DialogButton, DialogForm } from "@/components/Dialog";
+import AdminButton from "@/components/AdminButton";
 import ImportForm from "@/components/ImportForm";
+import { getMe } from "@/lib/auth";
 import { Card, CardTitle } from "@/components/ui";
 import { db } from "@/lib/db";
 import { getSetup, type Group } from "@/lib/data";
@@ -25,6 +27,7 @@ export default async function SettingsPage() {
   const usedCat = new Set(usedCats.map((u) => u.categoryId));
   const usedMem = new Set(usedMembers.map((u) => u.memberId));
   const year = new Date().getFullYear();
+  const me = await getMe();
 
   return (
     <div className="space-y-5">
@@ -36,6 +39,16 @@ export default async function SettingsPage() {
         ))}
         <Link href="/accounts" className="rounded-full border border-slate-200 bg-white px-3 py-1.5">👛 Accounts & cards</Link>
       </nav>
+
+      {!me.admin && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <span>🔒 Settings are view-only. Unlock admin mode to change people, categories, currency or import.</span>
+          <AdminButton label="🔒 Unlock admin mode" />
+        </div>
+      )}
+
+      {/* Everything below is disabled until admin mode is on (the server checks too). */}
+      <fieldset disabled={!me.admin} className="m-0 min-w-0 space-y-5 border-0 p-0">
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
@@ -117,6 +130,7 @@ export default async function SettingsPage() {
           </div>
         </Card>
       </div>
+      </fieldset>
     </div>
   );
 }

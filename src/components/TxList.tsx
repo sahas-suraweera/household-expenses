@@ -1,11 +1,13 @@
 import { deleteTransaction } from "@/app/actions";
 import { ACCOUNT_TYPES, accountLabel, catIconOf, catLabel, type AccountType, type TxRow } from "@/lib/data";
 import { dayInput, dayLabel, money, type TxType } from "@/lib/format";
+import { getMe } from "@/lib/auth";
+import { entryOwner, mayUse } from "@/lib/perm";
 import { EditEntryButton, type EditEntry } from "./EntryDialog";
 import DeleteButton from "./DeleteButton";
 import { Empty, TYPE_STYLE } from "./ui";
 
-export default function TxList({
+export default async function TxList({
   txs,
   currency,
   editable = true,
@@ -16,6 +18,7 @@ export default function TxList({
   editable?: boolean;
   highlightAccount?: number;
 }) {
+  const me = await getMe();
   if (!txs.length) return <Empty>Nothing recorded yet. Tap “Add” to record income or an expense.</Empty>;
 
   const days = new Map<string, TxRow[]>();
@@ -61,7 +64,12 @@ export default function TxList({
                     <div className={`whitespace-nowrap font-semibold ${s.text}`}>
                       {sign} {money(t.amount, currency)}
                     </div>
-                    {editable && (
+                    {editable && !mayUse(me, entryOwner(t)) && (
+                      <div className="text-right text-xs text-slate-400" title="Only the owner can change this. Unlock admin mode to change anything.">
+                        🔒
+                      </div>
+                    )}
+                    {editable && mayUse(me, entryOwner(t)) && (
                       <div className="flex justify-end gap-1">
                         <EditEntryButton tx={toEditEntry(t)} className="rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-50">
                           Edit

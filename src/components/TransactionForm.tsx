@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
+import { mayUse, type Me } from "@/lib/perm";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useDialog } from "./Dialog";
@@ -127,6 +128,7 @@ export default function TransactionForm({
   onSaved,
   payees = [],
   allowSplit = true,
+  me,
 }: {
   action: (s: FormState, fd: FormData) => Promise<FormState>;
   members: Member[];
@@ -143,6 +145,8 @@ export default function TransactionForm({
   /** Earlier "paid to" names, offered as suggestions. */
   payees?: string[];
   allowSplit?: boolean;
+  /** Who is signed in: money can only come from (or go into) their own accounts unless admin. */
+  me?: Me | null;
 }) {
   const [groups, setGroups] = useState(initialGroups);
   const [type, setType] = useState<TxType>(initial.type);
@@ -221,7 +225,7 @@ export default function TransactionForm({
   const looksLikeCardBill = type === "EXPENSE" && /credit\s*card/i.test(item?.name ?? group?.name ?? "") && !/interest|fee/i.test(item?.name ?? "");
 
   const fromTypes = isTransfer ? m.from : type === "INCOME" ? ["CASH", "BANK"] : ["CASH", "BANK", "CREDIT"];
-  const fromAccounts = accounts.filter((a) => fromTypes.includes(a.type));
+  const fromAccounts = accounts.filter((a) => fromTypes.includes(a.type) && mayUse(me, a.ownerId));
   const toAccounts = accounts.filter((a) => m.to.includes(a.type) && a.id !== accountId);
 
   const switchType = (t: TxType, md?: TransferMode) => {
@@ -254,6 +258,121 @@ export default function TransactionForm({
 
   let n = 0;
   const next = () => ++n;
+
+  // Form steps, written once and placed in the two-column layout below.
+  const fromStep = () => (
+    <Step n={next()} title={isTransfer ? m.fromTitle : type === "INCOME" ? "Which account did it go into?" : "Paid from which account?"}>
+      <AccountPicker members={members} accounts={fromAccounts} selected={accountId} onPick={(a) => { setAccountId(a.id); setMemberId(a.ownerId); }} chip={chip} currency={currency} />
+      {me && !me.admin && <p className="mt-2 text-xs text-slate-500">Only your own accounts are shown here. Admin mode can use anyone&apos;s.</p>}
+      {account?.type === "CREDIT" && type === "EXPENSE" && (
+        <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          💳 Card spending is counted as an expense now and added to what you owe on {account.name} (a loan until you pay it).
+        </p>
+      )}
+    </Step>
+  );
+
+  const amountStep = () => (
+    <Step n={next()} title={mode === "PAY" && isTransfer ? "How much did you pay in total?" : "How much?"}>
+      <div className="flex items-center gap-2 rounded-2xl border-2 border-slate-200 bg-white px-4 focus-within:border-slate-400">
+        <span className="text-lg font-semibold text-slate-400">{currency}</span>
+        <input
+          key={`amt-${formKey}`}
+          ref={amountRef}
+          name="amount"
+          inputMode="decimal"
+          type="number"
+          step="0.01"
+          min="0"
+          required
+          defaultValue={initial.amount}
+          placeholder="0"
+          className="w-full bg-transparent py-4 text-3xl font-bold outline-none"
+        />
+      </div>
+      {isTransfer && mode === "PAY" && toAccount?.type === "CREDIT" && (
+        <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          Enter the full amount you paid. Card interest and fees are already in what the card owes. To see them in your spending, add them
+          when they appear on the statement: Money out → Loans &amp; EMI › Credit card interest &amp; fees, paid with this card.
+        </p>
+      )}
+      {isTransfer && ((mode === "PAY" && toAccount?.type === "LOAN") || mode === "RECEIVE") && (
+        <label className="mt-2 flex items-center gap-2 text-sm text-slate-600">
+          <span className="shrink-0">{mode === "PAY" ? "…of which interest" : "…of which interest paid to us"}</span>
+          <input
+            key={`int-${formKey}`}
+            name="interest"
+            type="number"
+            min="0"
+            step="0.01"
+            placeholder="0 (optional)"
+            className="w-full rounded-xl border-2 border-slate-200 px-3 py-2 outline-none focus:border-slate-400"
+          />
+        </label>
+      )}
+    </Step>
+  );
+
+  const whenStep = () => (
+    <Step n={next()} title="When?">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={chip(date === localDay())} onClick={() => setDate(localDay())}>
+          Today
+        </button>
+        <button type="button" className={chip(date === localDay(-1))} onClick={() => setDate(localDay(-1))}>
+          Yesterday
+        </button>
+        <input
+          type="date"
+          value={date}
+          onChange={(e) => e.target.value && setDate(e.target.value)}
+          className={`${chip(date !== localDay() && date !== localDay(-1))} py-2`}
+        />
+      </div>
+    </Step>
+  );
+
+  const extraStep = () => (
+    <div className="space-y-3">
+      {!isTransfer && (
+        <label className="block">
+          <span className="mb-1 block text-sm font-semibold text-slate-700">{type === "INCOME" ? "Received from" : "Paid to"}</span>
+          <input
+            key={`payee-${formKey}`}
+            name="payee"
+            list="familyman-payees"
+            defaultValue={initial.payee ?? ""}
+            autoComplete="off"
+            placeholder={type === "INCOME" ? "Employer, tenant, customer… (optional)" : "Shop, person or company, e.g. Keells, CEB (optional)"}
+            className="w-full rounded-xl border-2 border-slate-200 bg-white px-4 py-3 outline-none focus:border-slate-400"
+          />
+          <datalist id="familyman-payees">
+            {payees.map((p) => (
+              <option key={p} value={p} />
+            ))}
+          </datalist>
+        </label>
+      )}
+      <input
+        key={`desc-${formKey}`}
+        name="description"
+        defaultValue={initial.description}
+        placeholder={splitting ? "Shop / bill, e.g. Keells monthly shop" : type === "EXPENSE" ? "Note, e.g. Keells weekly shop (optional)" : "Note (optional)"}
+        className="w-full rounded-xl border-2 border-slate-200 bg-white px-4 py-3 outline-none focus:border-slate-400"
+      />
+      <details className="rounded-xl border border-slate-200 bg-white px-4 py-2" open={!!initial.notes}>
+        <summary className="cursor-pointer py-1 text-sm text-slate-500">Receipt / extra notes</summary>
+        <textarea
+          key={`notes-${formKey}`}
+          name="notes"
+          defaultValue={initial.notes}
+          rows={2}
+          placeholder="e.g. Electricity Bills/Bills/CEB Nov.pdf"
+          className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 outline-none"
+        />
+      </details>
+    </div>
+  );
 
   return (
     <form action={formAction} className="space-y-6">
@@ -308,46 +427,7 @@ export default function TransactionForm({
       {/* Left column: how much, and what for */}
       <div className="min-w-0 space-y-7">
       {/* Amount */}
-      {!splitting && (
-        <Step n={next()} title={mode === "PAY" && isTransfer ? "How much did you pay in total?" : "How much?"}>
-          <div className="flex items-center gap-2 rounded-2xl border-2 border-slate-200 bg-white px-4 focus-within:border-slate-400">
-            <span className="text-lg font-semibold text-slate-400">{currency}</span>
-            <input
-              key={`amt-${formKey}`}
-              ref={amountRef}
-              name="amount"
-              inputMode="decimal"
-              type="number"
-              step="0.01"
-              min="0"
-              required
-              defaultValue={initial.amount}
-              placeholder="0"
-              className="w-full bg-transparent py-4 text-3xl font-bold outline-none"
-            />
-          </div>
-          {isTransfer && mode === "PAY" && toAccount?.type === "CREDIT" && (
-            <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              Enter the full amount you paid. Card interest and fees are already in what the card owes. To see them in your spending, add them
-              when they appear on the statement: Money out → Loans &amp; EMI › Credit card interest &amp; fees, paid with this card.
-            </p>
-          )}
-          {isTransfer && ((mode === "PAY" && toAccount?.type === "LOAN") || mode === "RECEIVE") && (
-            <label className="mt-2 flex items-center gap-2 text-sm text-slate-600">
-              <span className="shrink-0">{mode === "PAY" ? "…of which interest" : "…of which interest paid to us"}</span>
-              <input
-                key={`int-${formKey}`}
-                name="interest"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="0 (optional)"
-                className="w-full rounded-xl border-2 border-slate-200 px-3 py-2 outline-none focus:border-slate-400"
-              />
-            </label>
-          )}
-        </Step>
-      )}
+      {!splitting && amountStep()}
 
       {/* Category + item */}
       {!isTransfer && (
@@ -478,15 +558,7 @@ export default function TransactionForm({
 
       {/* Right column: which account, who, when */}
       <div className="min-w-0 space-y-7">
-      {/* Accounts */}
-      <Step n={next()} title={isTransfer ? m.fromTitle : type === "INCOME" ? "Which account did it go into?" : "Paid from which account?"}>
-        <AccountPicker members={members} accounts={fromAccounts} selected={accountId} onPick={(a) => { setAccountId(a.id); setMemberId(a.ownerId); }} chip={chip} currency={currency} />
-        {account?.type === "CREDIT" && type === "EXPENSE" && (
-          <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
-            💳 Card spending is counted as an expense now and added to what you owe on {account.name} (a loan until you pay it).
-          </p>
-        )}
-      </Step>
+      {fromStep()}
 
       {isTransfer && (
         <Step n={next()} title={m.toTitle}>
@@ -510,62 +582,9 @@ export default function TransactionForm({
       )}
 
       {/* Date + note */}
-      <Step n={next()} title="When?">
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={chip(date === localDay())} onClick={() => setDate(localDay())}>
-            Today
-          </button>
-          <button type="button" className={chip(date === localDay(-1))} onClick={() => setDate(localDay(-1))}>
-            Yesterday
-          </button>
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => e.target.value && setDate(e.target.value)}
-            className={`${chip(date !== localDay() && date !== localDay(-1))} py-2`}
-          />
-        </div>
-      </Step>
+      {whenStep()}
 
-      <div className="space-y-3">
-        {!isTransfer && (
-          <label className="block">
-            <span className="mb-1 block text-sm font-semibold text-slate-700">{type === "INCOME" ? "Received from" : "Paid to"}</span>
-            <input
-              key={`payee-${formKey}`}
-              name="payee"
-              list="familyman-payees"
-              defaultValue={initial.payee ?? ""}
-              autoComplete="off"
-              placeholder={type === "INCOME" ? "Employer, tenant, customer… (optional)" : "Shop, person or company, e.g. Keells, CEB (optional)"}
-              className="w-full rounded-xl border-2 border-slate-200 bg-white px-4 py-3 outline-none focus:border-slate-400"
-            />
-            <datalist id="familyman-payees">
-              {payees.map((p) => (
-                <option key={p} value={p} />
-              ))}
-            </datalist>
-          </label>
-        )}
-        <input
-          key={`desc-${formKey}`}
-          name="description"
-          defaultValue={initial.description}
-          placeholder={splitting ? "Shop / bill, e.g. Keells monthly shop" : type === "EXPENSE" ? "Note, e.g. Keells weekly shop (optional)" : "Note (optional)"}
-          className="w-full rounded-xl border-2 border-slate-200 bg-white px-4 py-3 outline-none focus:border-slate-400"
-        />
-        <details className="rounded-xl border border-slate-200 bg-white px-4 py-2" open={!!initial.notes}>
-          <summary className="cursor-pointer py-1 text-sm text-slate-500">Receipt / extra notes</summary>
-          <textarea
-            key={`notes-${formKey}`}
-            name="notes"
-            defaultValue={initial.notes}
-            rows={2}
-            placeholder="e.g. Electricity Bills/Bills/CEB Nov.pdf"
-            className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 outline-none"
-          />
-        </details>
-      </div>
+      {extraStep()}
       </div>
       </div>
 

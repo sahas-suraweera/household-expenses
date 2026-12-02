@@ -1,8 +1,9 @@
 // Usage: npm run user:password            (asks who and the password; typing is hidden)
-// Creates the login for Sahas, Manavi or Susil, or changes its password.
+// Creates the login for Sahas, Manavi or Susil, or changes its password,
+// or sets the admin password (A), which unlocks changing everyone's accounts and entries.
 import { createInterface } from "node:readline";
 import { db } from "../src/lib/db";
-import { hashPassword } from "../src/lib/auth";
+import { hashPassword, setAdminPassword } from "../src/lib/auth";
 import { canHold } from "../src/lib/defaults";
 
 function ask(question: string): Promise<string> {
@@ -56,14 +57,23 @@ function askHidden(question: string): Promise<string> {
 async function main() {
   const people = (await db.member.findMany({ orderBy: { sortOrder: "asc" } })).filter(canHold);
   people.forEach((p, i) => console.log(`  ${i + 1}. ${p.name}`));
-  const pick = people[Number(await ask("Who? (number): ")) - 1];
-  if (!pick) throw new Error("No such person.");
-  const pw = await askHidden(`New password for ${pick.name} (at least 8 characters): `);
+  console.log("  A. Admin password (unlocks changing anyone's accounts and entries)");
+  const answer = (await ask("Who? (number, or A for admin): ")).trim();
+  const admin = answer.toUpperCase() === "A";
+  const pick = admin ? null : people[Number(answer) - 1];
+  if (!admin && !pick) throw new Error("No such person.");
+  const label = admin ? "the admin password" : `${pick!.name}'s password`;
+  const pw = await askHidden(`New ${label} (at least 8 characters): `);
   if (pw.length < 8) throw new Error("Password too short.");
   if ((await askHidden("Type it again: ")) !== pw) throw new Error("The two passwords don't match.");
+  if (admin) {
+    await setAdminPassword(pw);
+    console.log("✓ Admin password set. Use it with the 🔒 Admin button in the app.");
+    return;
+  }
   const passwordHash = await hashPassword(pw);
-  await db.user.upsert({ where: { memberId: pick.id }, create: { memberId: pick.id, passwordHash }, update: { passwordHash } });
-  console.log(`✓ ${pick.name} can now sign in.`);
+  await db.user.upsert({ where: { memberId: pick!.id }, create: { memberId: pick!.id, passwordHash }, update: { passwordHash } });
+  console.log(`✓ ${pick!.name} can now sign in.`);
 }
 
 main()

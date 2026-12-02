@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { addTransaction, updateTransaction } from "@/app/actions";
 import { todayInput, type TxType } from "@/lib/format";
+import type { Me } from "@/lib/perm";
 import { Dialog } from "./Dialog";
 import TransactionForm, { type Acc, type Group, type Member, type TransferMode, type TxInitial } from "./TransactionForm";
 
@@ -12,6 +13,7 @@ export type EntryData = {
   accounts: (Acc & { archived: boolean })[];
   currency: string;
   payees: string[];
+  me: Me | null;
 };
 
 export type EntryPreset = { type?: TxType; mode?: TransferMode; from?: number; to?: number };
@@ -23,6 +25,12 @@ const Ctx = createContext<{ openAdd: (p?: EntryPreset) => void; openEdit: (tx: E
 
 export function useEntry() {
   return useContext(Ctx);
+}
+
+const MeCtx = createContext<Me | null>(null);
+/** Who is signed in (and whether admin mode is on), for showing or hiding edit buttons. */
+export function useMe() {
+  return useContext(MeCtx);
 }
 
 /** Holds the one "Add / edit entry" dialog used across the app, plus a small "Saved" message. */
@@ -63,6 +71,7 @@ export function EntryProvider({ data, children }: { data: EntryData; children: R
         accounts={data.accounts.filter((a) => !a.archived)}
         currency={data.currency}
         payees={data.payees}
+        me={data.me}
         onSaved={saved}
         initial={{
           type: p.type ?? "EXPENSE",
@@ -90,6 +99,7 @@ export function EntryProvider({ data, children }: { data: EntryData; children: R
         accounts={data.accounts.filter((a) => !a.archived || a.id === tx.accountId || a.id === tx.toAccountId)}
         currency={data.currency}
         payees={data.payees}
+        me={data.me}
         onSaved={saved}
         submitLabel="Save changes"
         allowSplit={false}
@@ -100,7 +110,7 @@ export function EntryProvider({ data, children }: { data: EntryData; children: R
 
   return (
     <Ctx.Provider value={value}>
-      {children}
+      <MeCtx.Provider value={data.me}>{children}</MeCtx.Provider>
       <Dialog open={!!open} onClose={close} title={title} size="xl">
         {body}
       </Dialog>

@@ -1,5 +1,6 @@
 import { addAccount } from "@/app/actions";
 import AccountCard from "@/components/AccountCard";
+import { getMe } from "@/lib/auth";
 import AccountForm from "@/components/AccountForm";
 import { Card, CardTitle, Empty } from "@/components/ui";
 import { db } from "@/lib/db";
@@ -17,6 +18,8 @@ export default async function LoansPage() {
     accountBalances(),
     db.member.findMany(),
   ]);
+  const me = await getMe();
+  const canOwn = members.filter((m) => canHold(m) && (me.admin || m.id === me.memberId));
   const withOwner = all.map((a) => ({ ...a, owner: owners.find((m) => m.id === a.ownerId) ?? null }));
   const t = totals(all);
   const cards = withOwner.filter((a) => a.type === "CREDIT");
@@ -37,7 +40,7 @@ export default async function LoansPage() {
             title="Add a credit card or loan"
             subtitle="Credit card, a loan we took, or a loan we gave"
           >
-            <AccountForm action={addAccount} members={members.filter(canHold)} currency={currency} kinds={["CREDIT", "LOAN", "LENT"]} submitLabel="Add" />
+            <AccountForm action={addAccount} members={canOwn} owner={me.admin ? undefined : canOwn[0]} currency={currency} kinds={["CREDIT", "LOAN", "LENT"]} submitLabel="Add" />
           </DialogButton>
           <AddEntryButton preset={{ type: "TRANSFER", mode: "PAY" }} className="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow">
             Pay a loan or card

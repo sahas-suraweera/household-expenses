@@ -3,7 +3,9 @@ import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import Nav from "@/components/Nav";
 import { EntryProvider, type EntryData } from "@/components/EntryDialog";
-import { currentUser } from "@/lib/auth";
+import AdminButton from "@/components/AdminButton";
+import { currentUser, getMeOrNull } from "@/lib/auth";
+import type { Me } from "@/lib/perm";
 import { accountBalances, getSetup, payeeList } from "@/lib/data";
 import { logout } from "./login/actions";
 import "./globals.css";
@@ -20,7 +22,7 @@ export const viewport: Viewport = { themeColor: "#1f4e78" };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const user = await currentUser();
-  const entryData = user ? await loadEntryData() : null;
+  const entryData = user ? await loadEntryData(await getMeOrNull()) : null;
   const page = (
     <>
         <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
@@ -34,6 +36,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             {user && (
               <div className="flex items-center gap-1">
                 <Nav variant="top" />
+                <AdminButton compact />
                 <form action={logout} className="ml-1">
                   <button
                     title={`Signed in as ${user.member.name}. Sign out`}
@@ -61,7 +64,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
 }
 
 /** Everything the Add / Edit entry dialog needs (it's available on every page). */
-async function loadEntryData(): Promise<EntryData> {
+async function loadEntryData(me: Me | null): Promise<EntryData> {
   const [{ members, groups, currency }, accounts, payees] = await Promise.all([getSetup(), accountBalances(true), payeeList()]);
   return {
     members: members.map((m) => ({ id: m.id, name: m.name })),
@@ -87,5 +90,6 @@ async function loadEntryData(): Promise<EntryData> {
     })),
     currency,
     payees,
+    me,
   };
 }

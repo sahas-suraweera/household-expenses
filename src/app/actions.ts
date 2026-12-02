@@ -6,7 +6,8 @@ import { db } from "@/lib/db";
 import { importWorkbook, type ImportResult } from "@/lib/excel";
 import { TYPES, parseDay, type TxType } from "@/lib/format";
 import { canHold } from "@/lib/defaults";
-import { requireUser } from "@/lib/auth";
+import { getMe, lockAdminMode, requireUser, unlockAdminMode } from "@/lib/auth";
+import { ADMIN_NOTE, entryOwner, mayUse, type Me } from "@/lib/perm";
 
 export type FormState = { error?: string; ok?: string } | undefined;
 
@@ -16,6 +17,52 @@ const str = (v: FormDataEntryValue | null) => String(v ?? "").trim();
 
 function refresh() {
   revalidatePath("/", "layout");
+}
+
+// ---------- permissions
+
+class NotAllowed extends Error {}
+
+/** Settings, people, currency and imports: admin mode only. */
+async function requireAdmin() {
+  const me = await getMe();
+  if (!me.admin) throw new NotAllowed("Unlock admin mode to change settings.");
+  return me;
+}
+
+async function accountOwner(accountId: number | null) {
+  if (!accountId) return null;
+  return (await db.account.findUnique({ where: { id: accountId }, select: { ownerId: true } }))?.ownerId ?? null;
+}
+
+/** The account money comes from (or goes into, for income) must be your own, unless admin. */
+async function checkFromAccount(me: Me, accountId: number | null): Promise<string | null> {
+  if (me.admin || !accountId) return null;
+  return (await accountOwner(accountId)) === me.memberId ? null : "You can only use your own accounts. Unlock admin mode to use someone else's.";
+}
+
+/** Existing entry: only its owner (or admin) may change it. */
+async function checkEntry(me: Me, txId: number): Promise<string | null> {
+  if (me.admin) return null;
+  const t = await db.transaction.findUnique({ where: { id: txId }, select: { memberId: true, account: { select: { ownerId: true } } } });
+  if (!t) return "That entry no longer exists.";
+  return entryOwner(t) === me.memberId ? null : ADMIN_NOTE;
+}
+
+export async function unlockAdmin(_: FormState, fd: FormData): Promise<FormState> {
+  const r = await unlockAdminMode(str(fd.get("password")));
+  if (r === "unset") return { error: "No admin password yet. Set one on the computer with: npm run user:password (choose A)." };
+  if (r === "wrong") {
+    await new Promise((res) => setTimeout(res, 1500)); // slow down guessing
+    return { error: "Wrong admin password." };
+  }
+  refresh();
+  return { ok: "Admin mode on for 30 minutes" };
+}
+
+export async function lockAdmin() {
+  await lockAdminMode();
+  refresh();
 }
 
 // ---------- transactions
@@ -85,7 +132,7 @@ function readSplits(fd: FormData): Split[] {
 }
 
 export async function addTransaction(_: FormState, fd: FormData): Promise<FormState> {
-  await requireUser();
+  const me = await getMe();
   // A split bill: one payment spread across several items (e.g. a bulk grocery shop).
   const splits = fd.get("type") === "EXPENSE" ? readSplits(fd) : [];
   if (splits.length) {
@@ -96,6 +143,8 @@ export async function addTransaction(_: FormState, fd: FormData): Promise<FormSt
 
   const r = await readTx(fd);
   if ("error" in r) return { error: r.error };
+  const denied = await checkFromAccount(me, r.data.accountId);
+  if (denied) return { error: denied };
 
   if (splits.length) {
     const desc = r.data.description || "Split bill";
@@ -156,16 +205,19 @@ export async function addTransaction(_: FormState, fd: FormData): Promise<FormSt
 }
 
 export async function updateTransaction(txId: number, _: FormState, fd: FormData): Promise<FormState> {
-  await requireUser();
+  const me = await getMe();
   const r = await readTx(fd);
   if ("error" in r) return { error: r.error };
+  const denied = (await checkEntry(me, txId)) ?? (await checkFromAccount(me, r.data.accountId));
+  if (denied) return { error: denied };
   await db.transaction.update({ where: { id: txId }, data: r.data });
   refresh();
   return { ok: "Changes saved" };
 }
 
 export async function deleteTransaction(txId: number) {
-  await requireUser();
+  const denied = await checkEntry(await getMe(), txId);
+  if (denied) throw new NotAllowed(denied);
   await db.transaction.delete({ where: { id: txId } });
   refresh();
 }
@@ -185,7 +237,7 @@ export async function quickAddItem(parentId: number, name: string) {
 }
 
 export async function addGroup(fd: FormData) {
-  await requireUser();
+  await requireAdmin();
   const name = str(fd.get("name"));
   const kind = fd.get("kind") === "INCOME" ? "INCOME" : "EXPENSE";
   if (name) await db.category.create({ data: { name, kind, icon: str(fd.get("icon")) || "🏷️", budget: num(fd.get("budget")), sortOrder: 99 } });
@@ -193,14 +245,14 @@ export async function addGroup(fd: FormData) {
 }
 
 export async function addItem(parentId: number, fd: FormData) {
-  await requireUser();
+  await requireAdmin();
   const name = str(fd.get("name"));
   if (name) await quickAddItem(parentId, name);
   refresh();
 }
 
 export async function updateCategory(catId: number, fd: FormData) {
-  await requireUser();
+  await requireAdmin();
   const name = str(fd.get("name"));
   const data: { name?: string; budget?: number; icon?: string } = {};
   if (name) data.name = name;
@@ -211,7 +263,7 @@ export async function updateCategory(catId: number, fd: FormData) {
 }
 
 export async function deleteCategory(catId: number) {
-  await requireUser();
+  await requireAdmin();
   const ids = [catId, ...(await db.category.findMany({ where: { parentId: catId }, select: { id: true } })).map((c) => c.id)];
   const used = await db.transaction.count({ where: { categoryId: { in: ids } } });
   if (!used) await db.category.delete({ where: { id: catId } });
@@ -284,10 +336,11 @@ async function ownerCanHold(ownerId: number | null) {
 }
 
 export async function addAccount(_: FormState, fd: FormData): Promise<FormState> {
-  await requireUser();
+  const me = await getMe();
   const r = readAccount(fd);
   const err = checkAccount(r);
   if (err) return { error: err };
+  if (!mayUse(me, r.data.ownerId)) return { error: "You can only add accounts for yourself. Unlock admin mode to add one for someone else." };
   if (!(await ownerCanHold(r.data.ownerId))) return { error: "Accounts can only belong to Susil, Sahas or Manavi (not Family or Other)." };
   await db.account.create({ data: { ...r.data, sortOrder: { CASH: 0, BANK: 1, FD: 2, CREDIT: 3, LOAN: 4, LENT: 5 }[r.data.type] ?? 6 } });
   refresh();
@@ -295,7 +348,8 @@ export async function addAccount(_: FormState, fd: FormData): Promise<FormState>
 }
 
 export async function updateAccount(accId: number, _: FormState, fd: FormData): Promise<FormState> {
-  await requireUser();
+  const me = await getMe();
+  if (!mayUse(me, await accountOwner(accId))) return { error: ADMIN_NOTE };
   const [sums, ins] = await Promise.all([
     db.transaction.groupBy({ by: ["type"], where: { accountId: accId }, _sum: { amount: true } }),
     db.transaction.aggregate({ where: { toAccountId: accId, type: "TRANSFER" }, _sum: { amount: true } }),
@@ -306,13 +360,14 @@ export async function updateAccount(accId: number, _: FormState, fd: FormData): 
   const err = checkAccount(r);
   if (err) return { error: err };
   if (!(await ownerCanHold(r.data.ownerId))) return { error: "Accounts can only belong to Susil, Sahas or Manavi." };
+  if (!mayUse(me, r.data.ownerId)) return { error: "Only admin mode can give an account to someone else." };
   await db.account.update({ where: { id: accId }, data: r.data });
   refresh();
   return { ok: "Saved" };
 }
 
 export async function removeAccount(accId: number) {
-  await requireUser();
+  if (!mayUse(await getMe(), await accountOwner(accId))) throw new NotAllowed(ADMIN_NOTE);
   const used = await db.transaction.count({ where: { OR: [{ accountId: accId }, { toAccountId: accId }] } });
   if (used) await db.account.update({ where: { id: accId }, data: { archived: true } });
   else await db.account.delete({ where: { id: accId } });
@@ -323,14 +378,14 @@ export async function removeAccount(accId: number) {
 // ---------- people & settings
 
 export async function saveCurrency(fd: FormData) {
-  await requireUser();
+  await requireAdmin();
   const value = str(fd.get("currency")) || "LKR";
   await db.setting.upsert({ where: { key: "currency" }, create: { key: "currency", value }, update: { value } });
   refresh();
 }
 
 export async function addMember(fd: FormData) {
-  await requireUser();
+  await requireAdmin();
   const name = str(fd.get("name"));
   if (name) {
     const m = await db.member.upsert({ where: { name }, create: { name, sortOrder: 50 }, update: {} });
@@ -341,14 +396,14 @@ export async function addMember(fd: FormData) {
 }
 
 export async function renameMember(memberId: number, fd: FormData) {
-  await requireUser();
+  await requireAdmin();
   const name = str(fd.get("name"));
   if (name) await db.member.update({ where: { id: memberId }, data: { name } });
   refresh();
 }
 
 export async function deleteMember(memberId: number) {
-  await requireUser();
+  await requireAdmin();
   const used = await db.transaction.count({ where: { OR: [{ memberId }, { toMemberId: memberId }] } });
   if (!used) {
     await db.account.deleteMany({ where: { ownerId: memberId } });
@@ -358,7 +413,7 @@ export async function deleteMember(memberId: number) {
 }
 
 export async function importExcel(_: ImportResult | { error: string } | undefined, fd: FormData) {
-  await requireUser();
+  if (!(await getMe()).admin) return { error: "Unlock admin mode to import." };
   const file = fd.get("file");
   if (!(file instanceof File) || file.size === 0) return { error: "Choose an .xlsx file first." };
   try {

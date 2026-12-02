@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { removeAccount, updateAccount } from "@/app/actions";
 import AccountCard from "@/components/AccountCard";
+import { getMe } from "@/lib/auth";
+import { ADMIN_NOTE, mayUse } from "@/lib/perm";
 import AccountForm from "@/components/AccountForm";
 import DeleteButton from "@/components/DeleteButton";
 import { DialogButton } from "@/components/Dialog";
@@ -21,6 +23,8 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
   if (!a) notFound();
   const txs = await txWhere({ OR: [{ accountId: id }, { toAccountId: id }] });
   const owner = members.find((m) => m.id === a.ownerId);
+  const me = await getMe();
+  const mine = mayUse(me, a.ownerId);
 
   return (
     <div className="space-y-5">
@@ -40,6 +44,8 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
         <AccountCard a={a} currency={currency} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        {!mine && <p className="rounded-full bg-slate-100 px-4 py-2 text-sm text-slate-600">🔒 {ADMIN_NOTE}</p>}
+        {mine && (<>
         <DialogButton
           label="✏️ Edit account"
           className="rounded-full border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
@@ -48,7 +54,7 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
         >
           <AccountForm
             action={updateAccount.bind(null, id)}
-            members={members.filter(canHold)}
+            members={members.filter((m) => canHold(m) && (me.admin || m.id === me.memberId))}
             currency={currency}
             submitLabel="Save changes"
             initial={{
@@ -75,12 +81,13 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
           label="Remove account"
           confirmText={txs.length ? "This account has history, so it will be hidden (history is kept). Continue?" : "Delete this account?"}
         />
+        </>)}
       {(a.type === "CREDIT" || a.type === "LOAN") && a.owed > 0 && (
         <AddEntryButton preset={{ type: "TRANSFER", mode: "PAY", to: a.id }} className="inline-block rounded-full bg-rose-600 px-5 py-2.5 text-sm font-semibold text-white shadow">
           Pay this {a.type === "CREDIT" ? "card" : "loan"}
         </AddEntryButton>
       )}
-      {a.type === "LENT" && a.balance > 0 && (
+      {mine && a.type === "LENT" && a.balance > 0 && (
         <AddEntryButton preset={{ type: "TRANSFER", mode: "RECEIVE", from: a.id }} className="inline-block rounded-full bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white shadow">
           Record a repayment
         </AddEntryButton>
