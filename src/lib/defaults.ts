@@ -1,9 +1,9 @@
 import { db } from "./db";
 
-export const MEMBERS = ["Sahas", "Manavi", "Susil", "Other"];
-/** "Other" can receive income but never holds accounts, cards or loans. */
-export const NO_ACCOUNTS = "Other";
-export const canHold = (m: { name: string }) => m.name !== NO_ACCOUNTS;
+export const MEMBERS = ["Sahas", "Manavi", "Susil", "Family", "Other"];
+/** "Family" (shared spending) and "Other" can have income/spending but never hold accounts, cards or loans. */
+export const NO_ACCOUNTS = ["Family", "Other"];
+export const canHold = (m: { name: string }) => !NO_ACCOUNTS.includes(m.name);
 
 type Tree = [name: string, icon: string, items: string[]][];
 
@@ -54,7 +54,7 @@ export async function ensureDefaults() {
   }
   if ((await db.category.count()) === 0) await createCategoryTree();
   if ((await db.account.count()) === 0) {
-    const members = await db.member.findMany({ where: { name: { in: MEMBERS.filter((n) => n !== NO_ACCOUNTS) } } });
+    const members = await db.member.findMany({ where: { name: { in: MEMBERS.filter((n) => !NO_ACCOUNTS.includes(n)) } } });
     for (const m of members) await db.account.create({ data: { name: "Cash", type: "CASH", ownerId: m.id, sortOrder: 0 } });
   }
   if (!(await db.setting.findUnique({ where: { key: "currency" } })))

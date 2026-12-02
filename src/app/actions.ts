@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { importWorkbook, type ImportResult } from "@/lib/excel";
 import { TYPES, monthKey, parseDay, type TxType } from "@/lib/format";
+import { canHold } from "@/lib/defaults";
 
 export type FormState = { error?: string; ok?: string } | undefined;
 
@@ -269,14 +270,14 @@ function checkAccount(r: ReturnType<typeof readAccount>): string | null {
 
 async function ownerCanHold(ownerId: number | null) {
   const m = ownerId ? await db.member.findUnique({ where: { id: ownerId } }) : null;
-  return !!m && m.name !== "Other";
+  return !!m && canHold(m);
 }
 
 export async function addAccount(_: FormState, fd: FormData): Promise<FormState> {
   const r = readAccount(fd);
   const err = checkAccount(r);
   if (err) return { error: err };
-  if (!(await ownerCanHold(r.data.ownerId))) return { error: "Accounts can only belong to Susil, Sahas or Manavi." };
+  if (!(await ownerCanHold(r.data.ownerId))) return { error: "Accounts can only belong to Susil, Sahas or Manavi (not Family or Other)." };
   await db.account.create({ data: { ...r.data, sortOrder: { CASH: 0, BANK: 1, FD: 2, CREDIT: 3, LOAN: 4, LENT: 5 }[r.data.type] ?? 6 } });
   refresh();
   return { ok: `Added ${r.data.name}` };
@@ -318,7 +319,7 @@ export async function addMember(fd: FormData) {
   const name = str(fd.get("name"));
   if (name) {
     const m = await db.member.upsert({ where: { name }, create: { name, sortOrder: 50 }, update: {} });
-    if (m.name !== "Other" && !(await db.account.count({ where: { ownerId: m.id } })))
+    if (canHold(m) && !(await db.account.count({ where: { ownerId: m.id } })))
       await db.account.create({ data: { name: "Cash", type: "CASH", ownerId: m.id } });
   }
   refresh();

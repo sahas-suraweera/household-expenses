@@ -190,10 +190,9 @@ export default function TransactionForm({
   const item = group?.items.find((i) => i.id === itemId);
   const account = accounts.find((a) => a.id === accountId);
   const toAccount = accounts.find((a) => a.id === toAccountId);
-  const ownerOfAccount = members.find((x) => x.id === account?.ownerId);
   const isTransfer = type === "TRANSFER";
-  // Income can be for any of the family or "Other", so always ask; for spending, only when it isn't the account owner.
-  const showWho = type === "INCOME" ? !!account : !isTransfer && !!account && (!ownerOfAccount || memberId !== account.ownerId);
+  // Always ask who income/spending was for (the account owner is pre-selected; Family = shared spending).
+  const showWho = !isTransfer && !!account;
   const splitting = type === "EXPENSE" && split && allowSplit;
   const splitTotal = rows.reduce((a, r) => a + (Number(r.amount) || 0), 0);
   const looksLikeCardBill = type === "EXPENSE" && /credit\s*card/i.test(item?.name ?? group?.name ?? "") && !/interest|fee/i.test(item?.name ?? "");
@@ -466,14 +465,15 @@ export default function TransactionForm({
       )}
 
       {showWho && (
-        <Step n={next()} title={type === "INCOME" ? "Who received it?" : "Who spent it?"}>
+        <Step n={next()} title={type === "INCOME" ? "Who received it?" : "Who was it for?"}>
           <div className="flex flex-wrap gap-2">
             {members.map((x) => (
               <button type="button" key={x.id} onClick={() => setMemberId(x.id)} className={chip(memberId === x.id)}>
-                {x.name}
+                {x.name === "Family" ? "👨‍👩‍👧 Family" : x.name}
               </button>
             ))}
           </div>
+          {type === "EXPENSE" && <p className="mt-2 text-xs text-slate-500">Choose Family for shared things like groceries, bills and rent.</p>}
         </Step>
       )}
 

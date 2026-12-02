@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { db } from "./db";
 import { TYPE_LABEL, type TxType } from "./format";
+import { canHold } from "./defaults";
 
 type Cell = ExcelJS.CellValue;
 
@@ -32,7 +33,7 @@ export type ImportResult = {
  * Reads the "Household Budget Tracker" workbook layout:
  *  Setup: currency B5, members A9:A38, expense categories E9:E38 with monthly budget in F
  *  Transactions: from row 5 — Date, Type, Category, Description, Amount, Person, Payment method / account, Notes
- * Members are added if missing ("Family" maps to "Other"). Budgets are copied onto categories with the same name.
+ * Members are added if missing. Budgets are copied onto categories with the same name.
  * Categories are matched by name (group or item); unknown ones go to "Other". Exact duplicates are skipped.
  */
 export async function importWorkbook(buffer: ArrayBuffer): Promise<ImportResult> {
@@ -40,7 +41,7 @@ export async function importWorkbook(buffer: ArrayBuffer): Promise<ImportResult>
   await wb.xlsx.load(buffer);
   const res: ImportResult = { members: 0, budgets: 0, added: 0, skipped: 0, problems: [] };
   const norm = (s: string) => s.trim().toLowerCase();
-  const memberName = (s: string) => (norm(s) === "family" ? "Other" : s.trim());
+  const memberName = (s: string) => s.trim();
 
   const setup = wb.getWorksheet("Setup");
   if (setup) {
@@ -52,7 +53,7 @@ export async function importWorkbook(buffer: ArrayBuffer): Promise<ImportResult>
       if (member) {
         const name = memberName(member);
         const m = await db.member.upsert({ where: { name }, create: { name, sortOrder: 50 }, update: {} });
-        if (m.name !== "Other" && !(await db.account.count({ where: { ownerId: m.id } })))
+        if (canHold(m) && !(await db.account.count({ where: { ownerId: m.id } })))
           await db.account.create({ data: { name: "Cash", type: "CASH", ownerId: m.id } });
         res.members++;
       }

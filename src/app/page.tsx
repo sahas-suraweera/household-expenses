@@ -3,6 +3,7 @@ import TxList from "@/components/TxList";
 import { Card, CardTitle, Empty, MonthSwitcher } from "@/components/ui";
 import { ACCOUNT_TYPES, monthlySummary, totals, type AccountType } from "@/lib/data";
 import { money } from "@/lib/format";
+import { canHold } from "@/lib/defaults";
 
 export const dynamic = "force-dynamic";
 
@@ -133,8 +134,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ m
 
               <div className="mt-3">
                 <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Money sources</div>
-                {p.member.name === "Other" ? (
-                  <p className="text-xs text-slate-400">Money received for others; held in the family’s accounts.</p>
+                {!canHold(p.member) ? (
+                  <p className="text-xs text-slate-400">
+                    {p.member.name === "Family" ? "Shared family spending, paid from Sahas’, Manavi’s or Susil’s accounts." : "Money for others; held in the family’s accounts."}
+                  </p>
                 ) : p.accounts.length ? (
                   <ul className="divide-y divide-slate-100 rounded-xl border border-slate-100">
                     {p.accounts.map((a) => (
