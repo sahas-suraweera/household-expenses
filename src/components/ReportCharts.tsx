@@ -20,10 +20,11 @@ function short(n: number) {
 
 /**
  * Charts on the Reports page:
- *  1. Donut: where the money went (by category) for the chosen person; tap a slice for its items.
- *  2. Bars: spending for each person in the period.
+ *  1. Donut: who spent (paid from their own accounts); tap a person to switch every chart to them.
+ *  2. Bars: spending for each person (who it was for) in the period.
  *  3. Stacked columns: each person's spending month by month through the year.
- *  4. Bars: top places / people paid, for the chosen person.
+ *  4. Donut: where the money went (by category) for the chosen person; tap a slice for its items.
+ *  5. Bars: the biggest single items.
  */
 export default function ReportCharts({
   everyone,
@@ -68,8 +69,8 @@ export default function ReportCharts({
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
-        <ChartCard title={`Where the money went${sel.id ? ` · for ${sel.name}` : ""}`} hint="Tap a slice or a row to see its items">
-          <Donut key={sel.id} cats={sel.spentForCats} total={sel.spentFor} currency={currency} />
+        <ChartCard title="Who spent" hint="Paid from each person’s own cash, bank and card. Tap a person to see their charts">
+          <PersonDonut people={people.filter((p) => (p.paidFrom ?? 0) > 0)} color={personColor} currency={currency} selected={sel.id} onPick={setWho} />
         </ChartCard>
 
         <ChartCard title="Spending for each person" hint="Who the money was spent for">
@@ -80,8 +81,8 @@ export default function ReportCharts({
           <MonthlyStack series={byPerson.filter((p) => p.months.some((v) => v > 0))} color={personColor} currency={currency} />
         </ChartCard>
 
-        <ChartCard title={`Who was paid${sel.id ? ` · for ${sel.name}` : ""}`} hint="Shops, people and companies, from the “Paid to” box">
-          <PayeeBars payees={sel.payees} currency={currency} />
+        <ChartCard title={`Where the money went${sel.id ? ` · for ${sel.name}` : ""}`} hint="Tap a slice or a row to see its items">
+          <Donut key={sel.id} cats={sel.spentForCats} total={sel.spentFor} currency={currency} />
         </ChartCard>
 
         <ChartCard title={`Biggest items${sel.id ? ` · for ${sel.name}` : ""}`} hint="The single items that cost the most">
@@ -109,7 +110,8 @@ function Empty({ children }: { children: React.ReactNode }) {
 // ---------- 1. donut
 
 function arc(cx: number, cy: number, r0: number, r1: number, a0: number, a1: number) {
-  const p = (r: number, a: number) => `${cx + r * Math.sin(a)} ${cy - r * Math.cos(a)}`;
+  // rounded so the server and the browser draw exactly the same path
+  const p = (r: number, a: number) => `${(cx + r * Math.sin(a)).toFixed(2)} ${(cy - r * Math.cos(a)).toFixed(2)}`;
   const large = a1 - a0 > Math.PI ? 1 : 0;
   return `M ${p(r1, a0)} A ${r1} ${r1} 0 ${large} 1 ${p(r1, a1)} L ${p(r0, a1)} A ${r0} ${r0} 0 ${large} 0 ${p(r0, a0)} Z`;
 }
@@ -201,6 +203,89 @@ function Donut({ cats, total, currency }: { cats: CatLine[]; total: number; curr
           <HBars rows={openCat.items.map((it) => ({ key: String(it.id), label: it.name, value: it.total, sub: `${it.count}×` }))} color={arcs.find((s) => s.key === open)!.color} currency={currency} />
         </div>
       )}
+    </div>
+  );
+}
+
+// ---------- who spent (donut by person)
+
+function PersonDonut({
+  people,
+  color,
+  currency,
+  selected,
+  onPick,
+}: {
+  people: PersonReport[];
+  color: Map<number, string>;
+  currency: string;
+  selected: number;
+  onPick: (id: number) => void;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const total = people.reduce((a, p) => a + (p.paidFrom ?? 0), 0);
+  if (!total) return <Empty>Nothing paid in this period.</Empty>;
+  const gap = people.length > 1 ? 0.012 : 0;
+  const sorted = [...people].sort((x, y) => (y.paidFrom ?? 0) - (x.paidFrom ?? 0));
+  const turn = (v: number) => (v / total) * Math.PI * 2;
+  const arcs = sorted.map((p, i) => {
+    const v = p.paidFrom ?? 0;
+    const start = turn(sorted.slice(0, i).reduce((sum, q) => sum + (q.paidFrom ?? 0), 0));
+    const end = start + turn(v);
+    return { id: p.id, name: p.name, v, color: color.get(p.id) ?? OTHER, a0: start + gap / 2, a1: Math.max(start + gap / 2 + 0.001, end - gap / 2) };
+  });
+  const focusId = hover ?? (selected || null);
+  const focus = arcs.find((s) => s.id === focusId);
+  const pick = (id: number) => onPick(id === selected ? 0 : id);
+
+  return (
+    <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
+      <svg viewBox="0 0 200 200" className="h-48 w-48 shrink-0" role="img" aria-label="Who spent">
+        {arcs.map((s) => (
+          <path
+            key={s.id}
+            d={arc(100, 100, 60, s.id === focusId ? 96 : 90, s.a0, s.a1)}
+            fill={s.color}
+            opacity={focusId !== null && focusId !== s.id ? 0.45 : 1}
+            className="cursor-pointer transition-all"
+            onMouseEnter={() => setHover(s.id)}
+            onMouseLeave={() => setHover(null)}
+            onClick={() => pick(s.id)}
+          >
+            <title>{`${s.name}: ${money(s.v, currency)} (${Math.round((s.v / total) * 100)}%)`}</title>
+          </path>
+        ))}
+        <text x="100" y="92" textAnchor="middle" className="fill-slate-500 text-[11px]">
+          {focus ? focus.name : "Total paid"}
+        </text>
+        <text x="100" y="112" textAnchor="middle" className="fill-slate-900 text-[15px] font-bold">
+          {short(focus ? focus.v : total)}
+        </text>
+        {focus && (
+          <text x="100" y="128" textAnchor="middle" className="fill-slate-500 text-[11px]">
+            {Math.round((focus.v / total) * 100)}%
+          </text>
+        )}
+      </svg>
+      <ul className="w-full min-w-0 space-y-0.5 text-sm">
+        {arcs.map((s) => (
+          <li key={s.id}>
+            <button
+              type="button"
+              onMouseEnter={() => setHover(s.id)}
+              onMouseLeave={() => setHover(null)}
+              onClick={() => pick(s.id)}
+              aria-pressed={s.id === selected}
+              className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-slate-50 ${s.id === selected ? "bg-slate-100" : ""}`}
+            >
+              <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: s.color }} />
+              <span className="min-w-0 flex-1 truncate font-medium">{s.name}</span>
+              <span className="shrink-0 font-semibold">{money(s.v, currency)}</span>
+              <span className="w-9 shrink-0 text-right text-xs text-slate-400">{Math.round((s.v / total) * 100)}%</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -357,20 +442,7 @@ function MonthlyStack({ series, color, currency }: { series: PersonMonths[]; col
   );
 }
 
-// ---------- 4. payees and 5. biggest items
-
-function PayeeBars({ payees, currency }: { payees: PersonReport["payees"]; currency: string }) {
-  const known = payees.filter((p) => p.name !== "Not recorded");
-  const missing = payees.find((p) => p.name === "Not recorded");
-  if (!known.length)
-    return <Empty>No “Paid to” names yet. Fill in “Paid to” when you add an expense (e.g. Keells, CEB) and they’ll show here.</Empty>;
-  return (
-    <>
-      <HBars rows={known.slice(0, 8).map((p) => ({ key: p.name, label: p.name, value: p.total, sub: `${p.count}×` }))} color={PALETTE[0]} currency={currency} />
-      {missing && <p className="mt-3 text-xs text-slate-500">{money(missing.total, currency)} more has no “Paid to” name.</p>}
-    </>
-  );
-}
+// ---------- 5. biggest items
 
 function TopItems({ cats, currency }: { cats: CatLine[]; currency: string }) {
   const items = cats

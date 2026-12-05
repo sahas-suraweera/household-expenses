@@ -48,7 +48,8 @@ const THEME: Record<TxType, { btn: string; ring: string; label: string; verb: st
   TRANSFER: { btn: "bg-sky-600", ring: "border-sky-500 bg-sky-50 text-sky-900", label: "Transfer & loans", verb: "Save" },
 };
 
-const HIDDEN_GROUPS = ["Loans & EMI"];
+// Not offered for now (still shown when editing an entry that already uses it).
+const HIDDEN_GROUPS = ["Insurance"];
 
 const MODES: Record<TransferMode, { label: string; from: string[]; to: string[]; fromTitle: string; toTitle: string; verb: string; help: string }> = {
   MOVE: {
@@ -214,8 +215,6 @@ export default function TransactionForm({
 
   const theme = THEME[type];
   const m = MODES[mode];
-  // Loan and card payments go through "Transfer & loans", so their category isn't offered for spending
-  // (it still shows when editing an entry that already uses it).
   const myGroups = groups.filter((g) => g.kind === type && (!HIDDEN_GROUPS.includes(g.name) || g.id === groupId));
   const group = myGroups.find((g) => g.id === groupId);
   const item = group?.items.find((i) => i.id === itemId);
@@ -296,7 +295,8 @@ export default function TransactionForm({
       </div>
       {isTransfer && mode === "PAY" && toAccount?.type === "CREDIT" && (
         <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          Enter the full amount you paid. Card interest and fees are already in what the card owes.
+          Enter the full amount you paid. Card interest and fees are already in what the card owes. To see them in your spending, add them
+          when they appear on the statement: Money out → Loans &amp; EMI › Credit card interest &amp; fees, paid with this card.
         </p>
       )}
       {isTransfer && ((mode === "PAY" && toAccount?.type === "LOAN") || mode === "RECEIVE") && (
@@ -587,6 +587,28 @@ export default function TransactionForm({
       {isTransfer && (
         <Step n={next()} title={m.toTitle}>
           <AccountPicker members={members} accounts={toAccounts} selected={toAccountId} onPick={(a) => setToAccountId(a.id)} chip={chip} currency={currency} />
+          {/* Sending from a bank to an account at a different bank usually costs a transfer fee (LKR 25). */}
+          {allowSplit && account?.type === "BANK" && toAccount && toAccount.bankName && account.bankName &&
+            toAccount.bankName.trim().toLowerCase() !== account.bankName.trim().toLowerCase() && (
+              <label className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+                <input type="checkbox" name="bankFee" defaultChecked className="h-5 w-5 accent-amber-600" />
+                <span className="flex-1">
+                  <b>Deduct a bank transfer fee</b> from {account.name}
+                  <span className="block text-xs">{account.bankName} → {toAccount.bankName}. Saved as a separate expense (Bank charges).</span>
+                </span>
+                <span className="flex items-center gap-1">
+                  {currency}
+                  <input
+                    name="bankFeeAmount"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    defaultValue={25}
+                    className="w-20 rounded-lg border-2 border-amber-200 bg-white px-2 py-1.5 text-right outline-none focus:border-amber-400"
+                  />
+                </span>
+              </label>
+            )}
         </Step>
       )}
 

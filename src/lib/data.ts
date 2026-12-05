@@ -44,6 +44,24 @@ export async function getSetup() {
 
 export type Setup = Awaited<ReturnType<typeof getSetup>>;
 
+/**
+ * Categories for the entry form, most-used first (and items inside each, most-used first).
+ * Ties keep the order set in Settings. "Other" always stays last.
+ */
+export function sortByUse(groups: Group[], counts: Map<number | null, number>) {
+  const n = (id: number) => counts.get(id) ?? 0;
+  const groupUses = (g: Group) => n(g.id) + g.items.reduce((a, it) => a + n(it.id), 0);
+  return groups
+    .map((g) => ({ ...g, items: [...g.items].sort((a, b) => n(b.id) - n(a.id)) }))
+    .sort((a, b) => Number(a.name === "Other") - Number(b.name === "Other") || groupUses(b) - groupUses(a));
+}
+
+/** How many entries use each category. */
+export async function categoryUse() {
+  const rows = await db.transaction.groupBy({ by: ["categoryId"], _count: { _all: true } });
+  return new Map(rows.map((r) => [r.categoryId, r._count._all]));
+}
+
 // ---------- accounts
 
 export type AccountWithBalance = Account & {

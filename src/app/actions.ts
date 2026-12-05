@@ -119,6 +119,26 @@ async function itemId(kind: "INCOME" | "EXPENSE", groupName: string, itemName: s
   return item.id;
 }
 
+/** Optional bank transfer fee (ticked on the transfer form): a separate expense from the sending account. */
+async function addBankFee(fd: FormData, t: { date: Date; memberId: number; accountId: number | null; toAccountId: number | null }) {
+  if (fd.get("bankFee") !== "on" || !t.accountId) return 0;
+  const fee = Math.round(num(fd.get("bankFeeAmount")) * 100) / 100;
+  if (!(fee > 0)) return 0;
+  const to = t.toAccountId ? await db.account.findUnique({ where: { id: t.toAccountId } }) : null;
+  await db.transaction.create({
+    data: {
+      type: "EXPENSE",
+      date: t.date,
+      amount: fee,
+      memberId: t.memberId,
+      accountId: t.accountId,
+      categoryId: await itemId("EXPENSE", "Bank charges", "Transfer fees"),
+      description: `Transfer fee${to ? ` to ${to.name}${to.bankName ? ` (${to.bankName})` : ""}` : ""}`,
+    },
+  });
+  return fee;
+}
+
 type Split = { categoryId: number; amount: number };
 function readSplits(fd: FormData): Split[] {
   try {
@@ -194,14 +214,16 @@ export async function addTransaction(_: FormState, fd: FormData): Promise<FormSt
       });
     }
     if (principal > 0) await db.transaction.create({ data: { ...r.data, amount: principal } });
+    await addBankFee(fd, r.data);
     refresh();
     return { ok: `Saved ${r.data.amount.toLocaleString("en-LK")} (interest ${interest.toLocaleString("en-LK")})` };
   }
 
   await db.transaction.create({ data: r.data });
+  const fee = r.data.type === "TRANSFER" ? await addBankFee(fd, r.data) : 0;
   refresh();
   const what = r.data.type === "INCOME" ? "income" : r.data.type === "EXPENSE" ? "expense" : "transfer";
-  return { ok: `Saved ${what} of ${r.data.amount.toLocaleString("en-LK")}` };
+  return { ok: `Saved ${what} of ${r.data.amount.toLocaleString("en-LK")}${fee ? ` + fee ${fee.toLocaleString("en-LK")}` : ""}` };
 }
 
 export async function updateTransaction(txId: number, _: FormState, fd: FormData): Promise<FormState> {

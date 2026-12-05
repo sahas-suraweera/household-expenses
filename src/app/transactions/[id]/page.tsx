@@ -5,7 +5,7 @@ import { Card } from "@/components/ui";
 import { db } from "@/lib/db";
 import { getMe } from "@/lib/auth";
 import { ADMIN_NOTE, entryOwner, mayUse } from "@/lib/perm";
-import { accountBalances, getSetup } from "@/lib/data";
+import { accountBalances, categoryUse, getSetup, sortByUse } from "@/lib/data";
 import { dayInput, monthKey, type TxType } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +22,8 @@ export default async function EditPage({ params }: { params: Promise<{ id: strin
         <Card>🔒 {ADMIN_NOTE}</Card>
       </div>
     );
-  const [{ members, groups, currency }, accounts] = await Promise.all([getSetup(), accountBalances(true)]);
+  const [{ members, groups: allGroups, currency }, accounts, uses] = await Promise.all([getSetup(), accountBalances(true), categoryUse()]);
+  const groups = sortByUse(allGroups, uses);
   return (
     <div className="mx-auto max-w-5xl">
       <h1 className="mb-4 text-2xl font-bold">Edit entry</h1>

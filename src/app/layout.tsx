@@ -6,7 +6,7 @@ import { EntryProvider, type EntryData } from "@/components/EntryDialog";
 import AdminButton from "@/components/AdminButton";
 import { currentUser, getMeOrNull } from "@/lib/auth";
 import type { Me } from "@/lib/perm";
-import { accountBalances, getSetup, payeeList } from "@/lib/data";
+import { accountBalances, categoryUse, getSetup, payeeList, sortByUse } from "@/lib/data";
 import { logout } from "./login/actions";
 import "./globals.css";
 
@@ -65,7 +65,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
 
 /** Everything the Add / Edit entry dialog needs (it's available on every page). */
 async function loadEntryData(me: Me | null): Promise<EntryData> {
-  const [{ members, groups, currency }, accounts, payees] = await Promise.all([getSetup(), accountBalances(true), payeeList()]);
+  const [{ members, groups: allGroups, currency }, accounts, payees, uses] = await Promise.all([getSetup(), accountBalances(true), payeeList(), categoryUse()]);
+  const groups = sortByUse(allGroups, uses);
   return {
     members: members.map((m) => ({ id: m.id, name: m.name })),
     groups: groups.map((g) => ({

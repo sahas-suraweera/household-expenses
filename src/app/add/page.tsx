@@ -2,14 +2,15 @@ import { addTransaction } from "@/app/actions";
 import TransactionForm, { type TransferMode } from "@/components/TransactionForm";
 import { Card } from "@/components/ui";
 import { getMe } from "@/lib/auth";
-import { accountBalances, getSetup, payeeList } from "@/lib/data";
+import { accountBalances, categoryUse, getSetup, payeeList, sortByUse } from "@/lib/data";
 import { todayInput, type TxType } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
 export default async function AddPage({ searchParams }: { searchParams: Promise<{ type?: string; mode?: string; to?: string; from?: string }> }) {
   const { type, mode, to, from } = await searchParams;
-  const [{ members, groups, currency }, accounts] = await Promise.all([getSetup(), accountBalances()]);
+  const [{ members, groups: allGroups, currency }, accounts, uses] = await Promise.all([getSetup(), accountBalances(), categoryUse()]);
+  const groups = sortByUse(allGroups, uses);
   const start: TxType = type === "INCOME" || type === "TRANSFER" ? type : "EXPENSE";
   const startMode: TransferMode = mode === "PAY" || mode === "GIVE" || mode === "RECEIVE" ? mode : "MOVE";
   return (
